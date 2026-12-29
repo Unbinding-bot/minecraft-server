@@ -1,0 +1,220 @@
+param(
+    [switch]$SkipInteractive
+)
+
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+
+$logDir = Join-Path $PSScriptRoot "logs"
+New-Item -ItemType Directory -Path $logDir -Force | Out-Null
+$reportPath = Join-Path $logDir "windows-test-results.txt"
+$startedAt = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+"[$startedAt] Windows test suite started" | Set-Content -LiteralPath $reportPath -Encoding UTF8
+
+$transcriptPath = Join-Path $logDir "windows-test-transcript.txt"
+$transcriptStarted = $false
+try {
+    Start-Transcript -LiteralPath $transcriptPath -Append | Out-Null
+    $transcriptStarted = $true
+}
+catch {
+    "[$startedAt] Transcript unavailable: $($_.Exception.Message)" | Add-Content -LiteralPath $reportPath -Encoding UTF8
+}
+
+Write-Host "Test report: $reportPath"
+if ($transcriptStarted) {
+    Write-Host "Test transcript: $transcriptPath"
+}
+
+$passCount = 0
+$failCount = 0
+
+function Test-Step([string]$Name, [scriptblock]$Test) {
+    try {
+        & $Test
+        Write-Host "[PASS] $Name" -ForegroundColor Green
+        "[{0}] [PASS] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Name |
+            Add-Content -LiteralPath $reportPath -Encoding UTF8
+        $script:passCount++
+    }
+    catch {
+        Write-Host "[FAIL] $Name" -ForegroundColor Red
+        Write-Host "       $($_.Exception.Message)" -ForegroundColor DarkRed
+        "[{0}] [FAIL] {1}: {2}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Name, $_.Exception.Message |
+            Add-Content -LiteralPath $reportPath -Encoding UTF8
+        $script:failCount++
+    }
+}
+
+$powershellFiles = @(
+    "sync-config.ps1","backup.ps1","autosync.ps1","sync.ps1","restore.ps1",
+    "preflight.ps1","status.ps1","schedule.ps1","test-scripts.ps1"
+)
+$batchFiles = @(
+    "autosync.bat","sync.bat","restore.bat","kill_server.bat","start.bat",
+    "preflight.bat","status.bat","schedule.bat"
+)
+
+Test-Step "PowerShell scripts parse" {
+    foreach ($file in $powershellFiles) {
+        if (-not (Test-Path (Join-Path $PSScriptRoot $file))) {
+            throw "Missing script: $file"
+        }
+        $tokens = $null
+        $errors = $null
+        [System.Management.Automation.Language.Parser]::ParseFile(
+            (Join-Path $PSScriptRoot $file),
+            [ref]$tokens,
+            [ref]$errors
+        ) | Out-Null
+        if ($errors.Count -gt 0) {
+            throw "$file has parse errors: $($errors[0].Message)"
+        }
+    }
+}
+
+Test-Step "Shared config parses and validates" {
+    . (Join-Path $PSScriptRoot "sync-config.ps1")
+    if ($SyncConfig["remote_base"] -ne "gdrive:mc-server") {
+        throw "Unexpected remote_base"
+    }
+    $excludeCount = @($Excludes | Where-Object { $_ -eq "--exclude" }).Count
+    if ($excludeCount -ne 16) {
+        throw "Expected 16 exclude rules, found $excludeCount"
+    }
+}
+
+Test-Step "Required server data is guarded" {
+    $tempRoot = Join-Path $env:TEMP ("mc-windows-tests-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+    try {
+        foreach ($script in @("backup.ps1","autosync.ps1","sync.ps1","restore.ps1")) {
+            $copyRoot = Join-Path $tempRoot ([IO.Path]::GetFileNameWithoutExtension($script))
+            New-Item -ItemType Directory -Path $copyRoot -Force | Out-Null
+            Copy-Item (Join-Path $PSScriptRoot $script) $copyRoot -Force
+            Copy-Item (Join-Path $PSScriptRoot "sync-config.ps1") $copyRoot -Force
+            Copy-Item (Join-Path $PSScriptRoot "sync.conf") $copyRoot -Force
+
+            $arguments = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                (Join-Path $copyRoot $script))
+            if ($script -eq "backup.ps1") {
+                $arguments += @("-Mode", "final")
+            }
+            $process = Start-Process -FilePath "powershell.exe" -ArgumentList $arguments `
+                -Wait -PassThru -WindowStyle Hidden -RedirectStandardError "$env:TEMP\mc-test-$([guid]::NewGuid().ToString("N")).err"
+            if ($process.ExitCode -eq 0) {
+                throw "$script did not reject a missing server folder"
+            }
+        }
+    }
+    finally {
+        Remove-Item $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item "$env:TEMP\mc-test-*.err" -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Test-Step "Batch launchers and targets exist" {
+    foreach ($file in $batchFiles) {
+        $path = Join-Path $PSScriptRoot $file
+        if (-not (Test-Path $path)) {
+            throw "Missing batch script: $file"
+        }
+        $content = Get-Content $path -Raw
+        if ($content.Length -eq 0) {
+            throw "$file is empty"
+        }
+        if ($file -eq "start.bat" -and $content -notmatch "server\\fabric-server-launch\.jar") {
+            throw "start.bat does not reference the server launcher"
+        }
+    }
+}
+
+Test-Step "Batch wrappers preserve PowerShell exit codes" {
+    foreach ($file in @("autosync.bat","sync.bat","restore.bat","preflight.bat")) {
+        $content = Get-Content (Join-Path $PSScriptRoot $file) -Raw
+        if ($content -notmatch "SCRIPT_EXIT" -or $content -notmatch "exit /b %SCRIPT_EXIT%") {
+            throw "$file does not preserve SCRIPT_EXIT"
+        }
+    }
+}
+
+Test-Step "Destructive auto-sync preview is configured" {
+    foreach ($file in @("autosync.ps1","autosync.sh")) {
+        $content = Get-Content (Join-Path $PSScriptRoot $file) -Raw
+        if ($file -eq "autosync.ps1" -and $content -notmatch "--dry-run") {
+            throw "autosync.ps1 lacks a dry-run preview"
+        }
+        if ($file -eq "autosync.ps1" -and $content -notmatch "RcloneExe copy") {
+            throw "autosync.ps1 does not use copy"
+        }
+    }
+}
+
+Test-Step "Preflight and status tools are present" {
+    foreach ($file in @("preflight.ps1","preflight.bat","preflight.sh","status.ps1","status.bat","status.sh",
+                        "schedule.ps1","schedule.bat","schedule.sh","test-scripts.ps1","test-scripts.sh")) {
+        if (-not (Test-Path (Join-Path $PSScriptRoot $file))) {
+            throw "Missing management tool: $file"
+        }
+    }
+}
+
+Test-Step "No scripts silently fallback to the repository root" {
+    foreach ($file in @("backup.ps1","autosync.ps1","sync.ps1","restore.ps1")) {
+        $content = Get-Content (Join-Path $PSScriptRoot $file) -Raw
+        if ($content -match 'return\s+"\."') {
+            throw "$file still returns repository root as server path"
+        }
+    }
+
+    Test-Step "High-risk script invariants" {
+        $startBat = Get-Content (Join-Path $PSScriptRoot "start.bat") -Raw
+        if ($startBat -match "temurin21-binaries/releases/latest/download") {
+            throw "start.bat still uses the stale Java download URL"
+        }
+        if ($startBat -notmatch "api\.adoptium\.net/v3/binary/latest/21") {
+            throw "start.bat is missing the Java 21 download endpoint"
+        }
+
+        $killBat = Get-Content (Join-Path $PSScriptRoot "kill_server.bat") -Raw
+        if ($killBat -match "taskkill\s+/im\s+(playit|cloudflared)") {
+            throw "kill_server.bat uses broad executable-name termination"
+        }
+
+        $killSh = Get-Content (Join-Path $PSScriptRoot "kill_server.sh") -Raw
+        if ($killSh -match 'pkill\s+-f\s+"(playit|cloudflared|backup)' ) {
+            throw "kill_server.sh uses broad process-name termination"
+        }
+
+        $backupPs = Get-Content (Join-Path $PSScriptRoot "backup.ps1") -Raw
+        if ($backupPs -notmatch "Verification failed" -or $backupPs -notmatch "throw \`"\[Final\]") {
+            throw "backup.ps1 is missing verification or final failure propagation"
+        }
+
+        $syncPs = Get-Content (Join-Path $PSScriptRoot "sync.ps1") -Raw
+        if ($syncPs -notmatch "--dry-run" -or $syncPs -notmatch 'exit \$LASTEXITCODE') {
+            throw "sync.ps1 is missing upload preview or exit propagation"
+        }
+
+        $restorePs = Get-Content (Join-Path $PSScriptRoot "restore.ps1") -Raw
+        if ($restorePs -notmatch "Could not compare local files" -or $restorePs -notmatch 'exit \$LASTEXITCODE') {
+            throw "restore.ps1 is missing diff failure handling or exit propagation"
+        }
+
+        $autosyncPs = Get-Content (Join-Path $PSScriptRoot "autosync.ps1") -Raw
+        if ($autosyncPs -notmatch "RcloneExe copy" -or $autosyncPs -notmatch "--dry-run") {
+            throw "autosync.ps1 is missing copy/dry-run behavior"
+        }
+    }
+}
+
+Write-Host ""
+Write-Host "Windows test summary: $passCount passed, $failCount failed." -ForegroundColor Cyan
+"[{0}] Windows test summary: {1} passed, {2} failed." -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $passCount, $failCount |
+    Add-Content -LiteralPath $reportPath -Encoding UTF8
+if ($transcriptStarted) {
+    try { Stop-Transcript | Out-Null } catch {}
+}
+if ($failCount -gt 0) {
+    exit 1
+}

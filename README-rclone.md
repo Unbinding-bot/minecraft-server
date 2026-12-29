@@ -1,70 +1,416 @@
-# Minecraft Server – rclone Backup System
+# Minecraft Server Management Scripts
 
-## One-time setup
+This folder contains cross-platform launchers, backups, restore tools, and server
+management scripts for a Fabric Minecraft server. Windows scripts use `.bat` and
+PowerShell; Linux scripts use Bash. Both platforms share `sync.conf` for remote
+paths, exclusions, and menu labels.
 
-1. **Put the scripts and shared config files** into your mc-server folder (replace the old ones). Keep `sync.conf`, `sync-config.sh`, and `sync-config.ps1` beside the scripts.
+## Requirements
 
-2. **Create the rclone remote** (only once):
+### Windows
+
+- Windows 10 or 11
+- PowerShell 5.1 or newer
+- Java 21, or internet access for `start.bat` to download it
+- `curl` is not required; PowerShell downloads rclone and Java
+
+### Linux
+
+- Bash
+- Java 21, or internet access for `start.sh` to download it
+- `curl`, `tar`, `unzip`, `find`, `pgrep`, and standard core utilities
+- Python 3 for the auto-sync timestamp parser
+
+## Folder layout
+
+The scripts expect this layout:
+
+```text
+server/
+  fabric-server-launch.jar
+  world/
+  server.properties
+  ...server files...
+playit/
+runtime/
+rclone/
+sync.conf
+sync-config.sh
+sync-config.ps1
+logs/
+```
+
+The scripts stop with an error if `server/` is missing. They do not fall back to
+the repository root, preventing an accidental whole-folder upload or restore.
+
+## One-time rclone setup
+
+1. Start from the folder containing the scripts.
+2. Configure rclone:
+
+   **Windows**
 
    ```bat
-   :: Windows
    .\rclone\rclone.exe config
    ```
 
-   or
+   **Linux**
 
    ```bash
-   # Linux
    ./rclone/rclone config
    ```
 
-   - Choose `n` (new remote)
-   - Name it exactly: **gdrive**
-   - Storage: Google Drive
-   - Follow the browser login
-   - Accept defaults for the rest
+3. Create a remote named exactly `gdrive`.
+4. Select Google Drive and complete the browser login.
+5. Accept the remaining defaults.
 
-3. The first time any script runs it will automatically download the portable rclone binary into the `rclone/` folder.
+The scripts download their portable rclone binary automatically if it is missing.
+The remote base is set by `remote_base` in `sync.conf`.
 
-## New scripts
+## Shared configuration
 
-| Script            | What it does |
-|-------------------|--------------|
-| `start.bat` / `start.sh` | Starts the server + background checkpoints (every 10 min, keeps last 3) + final sync on clean stop |
-| `backup.ps1` / `backup.sh` | Core backup engine (`loop` / `final` / `checkpoint`) |
-| `sync.bat` / `sync.ps1` / `sync.sh` | Manual **1 = Download** / **2 = Upload** / **3 = Select files to copy** |
-| `restore.bat` / `restore.ps1` / `restore.sh` | Browse backups, show per-file diffs + timestamps, restore any of them |
-| `autosync.bat` / `autosync.ps1` / `autosync.sh` | Automatically decides whether to push or pull based on newest file times |
-| `preflight.bat` / `preflight.ps1` / `preflight.sh` | Check Java, server folders, launcher, world, and rclone configuration |
-| `status.bat` / `status.ps1` / `status.sh` | Show server, lock, world size, disk, and recent log status |
-| `test-scripts.sh` | Run local Linux syntax, config, missing-folder, and auto-sync safety tests |
-| `schedule.bat` / `schedule.ps1` / `schedule.sh` | Install or remove automatic checkpoint scheduling |
+Edit `sync.conf` to change:
 
-On Linux, use `./start.sh` (not `start.bat`). The shell scripts are executable in Git; if that permission was lost when copying the files, run `chmod +x ./*.sh` once from this folder.
+- `remote_base`: rclone destination, default `gdrive:mc-server`
+- `exclude=*`: rclone exclusion patterns
+- `sync.*`: sync menu text
+- `restore.*`: restore menu text
 
-Shared remote, exclude rules, and sync/restore menu labels live in `sync.conf`; edit those values there so both platforms stay in sync.
-The scripts stop with an explicit error if the required `server/` folder is missing, preventing uploads or restores from accidentally treating the scripts folder as server data.
+`sync-config.sh` reads the file in Bash. `sync-config.ps1` reads the same file in
+PowerShell. Keep all three files beside the scripts.
 
-## Drive layout
+Example:
 
+```text
+remote_base=gdrive:mc-server
+exclude=logs/**
+exclude=session.lock
 ```
+
+## Script reference
+
+| Windows | Linux | Purpose |
+|---|---|---|
+| `start.bat` | `start.sh` | Start Java, Playit, Cloudflare if present, backup loop, and Minecraft |
+| `kill_server.bat` | `kill_server.sh` | Stop server/helper processes owned by this server folder |
+| `sync.bat` | `sync.sh` | Full download, full upload preview, or selective file copy |
+| `restore.bat` | `restore.sh` | Compare and restore `current/` or a checkpoint |
+| `backup.ps1` | `backup.sh` | Create checkpoints or sync `current/` |
+| `autosync.bat` | `autosync.sh` | Compare timestamps and offer a confirmed, non-destructive transfer |
+| `preflight.bat` | `preflight.sh` | Check server files, Java, disk prerequisites, and rclone |
+| `status.bat` | `status.sh` | Show server state, locks, world size, disk, and recent logs |
+| `schedule.bat` | `schedule.sh` | Install or remove automatic checkpoints |
+| `test-scripts.bat` | `test-scripts.sh` | Run test suites and write reports |
+
+PowerShell implementations are available alongside the launchers:
+
+- `backup.ps1`
+- `autosync.ps1`
+- `sync.ps1`
+- `restore.ps1`
+- `preflight.ps1`
+- `status.ps1`
+- `schedule.ps1`
+- `test-scripts.ps1`
+- `sync-config.ps1`
+
+## Starting the server
+
+### Windows
+
+```bat
+start.bat
+```
+
+The launcher:
+
+1. Runs quick auto-sync when `autosync.ps1` exists.
+2. Finds Java 21 in Adoptium, standard JDK folders, portable runtime, or `PATH`.
+3. Downloads Java 21 if necessary.
+4. Starts the backup loop.
+5. Starts the bundled Playit and Cloudflare tools when present.
+6. Starts `server/fabric-server-launch.jar`.
+7. Uploads final state after a clean stop.
+
+### Linux
+
+```bash
+chmod +x ./*.sh
+./start.sh
+```
+
+The Linux launcher uses the Java command-line FIFO for server input and sends
+`stop` when interrupted.
+
+## Stopping the server
+
+Use the normal stop workflow rather than an immediate process kill:
+
+**Windows**
+
+```bat
+kill_server.bat
+```
+
+**Linux**
+
+```bash
+./kill_server.sh
+```
+
+The Linux version sends the Minecraft `stop` command where the FIFO is available,
+waits briefly, then stops only processes associated with this server directory.
+It removes stale session locks only when this server process is not running.
+
+## Sync menu
+
+Run:
+
+**Windows**
+
+```bat
+sync.bat
+```
+
+**Linux**
+
+```bash
+./sync.sh
+```
+
+Options:
+
+1. **Download:** copy missing or changed files from `current/` or a checkpoint.
+2. **Upload:** preview and apply a full mirror of the local server to `current/`.
+3. **Selective copy:** choose files and folders for one-way transfer.
+
+### Selective folder browser
+
+Commands:
+
+- Number or `1,3-5`: toggle files/folders
+- `o N`: open folder number `N`
+- `..`: go to the parent folder
+- `a`: select everything
+- `c`: clear all selections
+- `s`: copy selected files
+- `q`: cancel
+
+Folder markers:
+
+- `[ ]` no files selected
+- `[x]` all files selected
+- `[-]` some files selected
+
+Selecting a folder selects every file below it. Selecting it again clears all
+selected files below it. Selective copies are non-destructive: destination-only
+files are preserved.
+
+## Restore menu
+
+Run `restore.bat` or `restore.sh`.
+
+You can:
+
+- Restore `current/`
+- Restore a checkpoint
+- Show content, size, and timestamp differences
+- Download only missing or changed files
+
+Restore uses copy rather than mirror-sync, so local-only files are preserved.
+
+## Backup and checkpoint behavior
+
+The Drive layout is:
+
+```text
 gdrive:mc-server/
-├── current/                  ← always the latest state
+├── current/
 └── checkpoints/
-    ├── 2026-12-29_19-40/     ← full snapshots (only newest 3 kept)
-    ├── ...
+    ├── 2026-12-29_19-40/
     └── ...
 ```
 
-## Notes
+Backups:
 
-- All transfers are **incremental** – only changed/missing files are uploaded or downloaded.
-- Downloads and restores preserve local-only files; uploads and backups synchronize the Drive destination to match the local source.
-- Auto-sync previews the selected direction and asks before copying. It uses non-deleting copies, so files found only on the destination are preserved.
-- `kill_server.sh` / `kill_server.bat` only stop Minecraft and helper processes associated with this server folder.
-- Selective sync opens a folder browser. Toggle a number or range to select files/folders; selecting a folder includes everything underneath it. Folders show `[x]` when fully selected and `[-]` when only some contents are selected. Use `o N` to open a folder, `..` to go up, `a` to select all, `c` to clear, `s` to copy, and `q` to cancel. Selected-file copies do not delete destination files.
-- Checkpoints are full copies of the `server/` folder (simple & safe).
-- `session.lock` is automatically cleaned when the server is not running.
-- The old `gdrive.env` + zip-based system is no longer used for backups.
+- Exclude logs, crash reports, cache, Fabric processed files, rclone, runtime,
+  tunnels, temporary sync files, and `session.lock`
+- Keep the three newest checkpoints
+- Remove stale `session.lock` files only when the server is stopped
+- Verify checkpoint and `current/` uploads after they finish
 
-Enjoy the much faster & smarter backups!
+Direct modes:
+
+```bash
+./backup.sh checkpoint
+./backup.sh final
+./backup.sh loop
+```
+
+Windows equivalent:
+
+```powershell
+powershell -File .\backup.ps1 -Mode checkpoint
+powershell -File .\backup.ps1 -Mode final
+powershell -File .\backup.ps1 -Mode loop
+```
+
+## Auto-sync
+
+Auto-sync compares the newest local and remote timestamps. If a likely newer side
+is found, it:
+
+1. Prints the selected local or Drive direction.
+2. Runs a dry-run preview.
+3. Stops or prompts for server shutdown when downloading.
+4. Requires confirmation before copying.
+
+Auto-sync uses non-destructive `copy` operations. It never removes destination
+files. It is not a timestamp conflict resolver; if both sides contain independent
+changes, review the diff and use the selective sync menu.
+
+## Preflight and status
+
+Run preflight before startup or after restoring the server:
+
+```bash
+./preflight.sh
+```
+
+```bat
+preflight.bat
+```
+
+Preflight checks:
+
+- Required `server/` folder
+- `server/fabric-server-launch.jar`
+- `server/world/`
+- Java 21
+- Portable rclone
+- `gdrive:` remote configuration
+
+Status shows server running state, lock state, world size, available disk, and
+recent log lines:
+
+```bash
+./status.sh
+```
+
+```bat
+status.bat
+```
+
+## Scheduling checkpoints
+
+Run:
+
+```bash
+./schedule.sh
+```
+
+or:
+
+```bat
+schedule.bat
+```
+
+Choices are 30 minutes, hourly, every six hours, or remove the schedule.
+
+Linux uses cron. Windows uses Task Scheduler.
+
+## Locks and logging
+
+Sync, restore, backup, and auto-sync operations create short-lived lock files so
+two copies do not run concurrently.
+
+Linux locks use `/tmp/mc-server-*.lock`. Windows locks use
+`%TEMP%\mc-server-*.lock`.
+
+Script events are appended to:
+
+```text
+logs/mc-server.log
+```
+
+Scheduler output is written to:
+
+```text
+logs/scheduler.log
+```
+
+## Test suites
+
+Linux:
+
+```bash
+chmod +x test-scripts.sh
+./test-scripts.sh
+```
+
+Windows:
+
+```bat
+test-scripts.bat
+```
+
+The Linux suite checks Bash syntax, shared config, missing-server guards,
+and auto-sync copy behavior. The Windows suite checks PowerShell parsing,
+shared config, server guards, batch wrappers, high-risk invariant strings,
+and management-tool presence.
+
+Reports:
+
+```text
+logs/linux-test-results.txt
+logs/windows-test-results.txt
+logs/windows-test-transcript.txt
+```
+
+The `logs/` directory is ignored by Git.
+
+## Troubleshooting
+
+### `gdrive: mc-server` remote is missing
+
+Run rclone config and create a remote named exactly `gdrive`.
+
+### Server folder is missing
+
+Ensure `server/fabric-server-launch.jar` and `server/world/` exist. The scripts
+will stop rather than treating the repository folder itself as the server.
+
+### Java 21 is missing
+
+Run `preflight.sh` or `preflight.bat`, then use `start.sh` or `start.bat`.
+Java can be downloaded into `runtime/`.
+
+### A transfer appears to copy the wrong files
+
+Use a dry run or `rclone check` before applying. For selective control, use the
+folder browser in the sync menu.
+
+### A restore seems incomplete
+
+Restore copy operations preserve local-only files. Run the detailed difference
+option to review exactly what exists on Drive and locally.
+
+### A server is running while uploading
+
+The scripts stop lock cleanup for active processes and warn before live
+uploads. Stop the server for a consistent world backup.
+
+### An operation reports that a lock is already held
+
+Check for another active sync/backup process. Stale locks should be removed only
+after confirming no operation is running.
+
+## Safety summary
+
+- Server folder guard before file transfers
+- Auto-sync uses previews and confirmation
+- Selective and restore transfers preserve local-only files
+- Full upload explicitly previews and confirms deletions
+- Checkpoints and final state are verified after upload
+- Session locks are removed only when the server is stopped
+- Operation locks prevent concurrent transfer work

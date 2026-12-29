@@ -3,6 +3,16 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 echo "[test] Bash syntax"
+mkdir -p logs
+REPORT="logs/windows-test-results.txt"
+if [[ -z "${WINDOWS_TEST_REPORT:-}" ]]; then
+  REPORT="logs/linux-test-results.txt"
+fi
+: > "$REPORT"
+exec > >(tee -a "$REPORT") 2>&1
+printf '[%(%Y-%m-%d %H:%M:%S)T] Linux test suite started\n' -1 >> "$REPORT"
+echo "Test report: $REPORT"
+
 for script in ./*.sh; do bash -n "$script"; done
 
 echo "[test] Shared config"
@@ -51,4 +61,16 @@ grep -q -- '--dry-run' "$RCLONE_LOG"
 ! grep -q 'unexpected destructive sync' "$RCLONE_LOG"
 
 git diff --check
+
+if command -v pwsh >/dev/null 2>&1; then
+  echo "[test] Windows PowerShell test harness syntax"
+  pwsh -NoProfile -ExecutionPolicy Bypass -File ./test-scripts.ps1 -SkipInteractive >/tmp/mc-windows-test.out 2>&1 || {
+    cat /tmp/mc-windows-test.out
+    exit 1
+  }
+else
+  echo "[test] Windows PowerShell harness: SKIPPED (pwsh unavailable)"
+fi
+
 echo "All Linux script tests passed."
+printf "[%s] Linux test suite finished with exit code 0\n" "$(date +%Y-%m-%d_%H:%M:%S)" >> "$REPORT"
