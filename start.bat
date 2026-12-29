@@ -1,0 +1,128 @@
+@echo off
+cd /d "%~dp0"
+title MC Server (Fabric 1.21.1) - rclone
+
+:: Optional quick autosync check on start (comment out if you don't want it)
+if exist "%~dp0autosync.ps1" (
+    echo [Start] Running quick auto-sync check...
+    powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0autosync.ps1"
+    echo.
+)
+
+set "JAVA_CMD="
+for /d %%D in ("C:\Program Files\Eclipse Adoptium\jdk-21*" "C:\Program Files\Java\jdk-21*" "C:\Program Files\Microsoft\jdk-21*") do (
+    if exist "%%~D\bin\java.exe" set "JAVA_CMD=%%~D\bin\java.exe"
+)
+
+if not defined JAVA_CMD (
+    if exist "%~dp0runtime\java21-win\bin\java.exe" (
+        set "JAVA_CMD=%~dp0runtime\java21-win\bin\java.exe"
+    )
+)
+
+if not defined JAVA_CMD (
+    where java >nul 2>nul
+    if %ERRORLEVEL% EQU 0 (
+        set "JAVA_CMD=java"
+    )
+)
+
+if not defined JAVA_CMD (
+    echo [Java] Java 21 not found -- downloading Eclipse Temurin 21...
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+      "$zip = Join-Path $env:TEMP 'temurin21.zip'; $ext = Join-Path $env:TEMP 'temurin21_ext'; " ^
+      "Remove-Item $zip, $ext -Recurse -Force -ErrorAction SilentlyContinue; " ^
+      "New-Item -ItemType Directory -Path '%~dp0runtime' -Force | Out-Null; " ^
+      "Invoke-WebRequest -Uri 'https://github.com/adoptium/temurin21-binaries/releases/latest/download/OpenJDK21U-jdk_x64_windows_hotspot_21.0.5_11.zip' -OutFile $zip; " ^
+      "Expand-Archive -Path $zip -DestinationPath $ext -Force; " ^
+      "$inner = Get-ChildItem $ext | Select-Object -First 1; " ^
+      "if (Test-Path '%~dp0runtime\java21-win') { Remove-Item '%~dp0runtime\java21-win' -Recurse -Force }; " ^
+      "Move-Item $inner.FullName '%~dp0runtime\java21-win'; " ^
+      "Remove-Item $zip, $ext -Recurse -Force -ErrorAction SilentlyContinue"
+    if exist "%~dp0runtime\java21-win\bin\java.exe" (
+        set "JAVA_CMD=%~dp0runtime\java21-win\bin\java.exe"
+    ) else (
+        echo ERROR: Failed to download Java 21!
+        pause
+        exit /b 1
+    )
+)
+
+set /p RAM="Enter RAM allocation in GB (recommended 4 to 6, press Enter for 4): "
+if "%RAM%"=="" set RAM=4
+
+:: Create temporary silent launcher helper
+echo CreateObject("WScript.Shell").Run WScript.Arguments(0), 0, False > "%TEMP%\run_hidden.vbs"
+
+:: Start background checkpoint loop (rclone)
+if exist "%~dp0backup.ps1" (
+    wscript //nologo "%TEMP%\run_hidden.vbs" "powershell -NoProfile -ExecutionPolicy Bypass -File ""%~dp0backup.ps1"" -Mode ""loop"""
+    echo [Backup] Checkpoint loop started (every 10 min, keep last 3).
+)
+
+:: Playit
+if exist "%~dp0playit\playit.exe" (
+    if exist "%~dp0playit\playit.toml" (
+        if not exist "%LOCALAPPDATA%\playit_gg" mkdir "%LOCALAPPDATA%\playit_gg"
+        copy /y "%~dp0playit\playit.toml" "%LOCALAPPDATA%\playit_gg\playit.toml" >nul
+    )
+    wscript //nologo "%TEMP%\run_hidden.vbs" """%~dp0playit\playit.exe"""
+    echo [playit] Started portable tunnel silently in the background.
+)
+
+:: Cloudflare / squaremap
+if exist "%~dp0cloudflared\cloudflared.exe" (
+    del /f /q "%TEMP%\cf_map.log" >nul 2>nul
+    wscript //nologo "%TEMP%\run_hidden.vbs" "cmd /c """"%~dp0cloudflared\cloudflared.exe"" tunnel --url http://localhost:8080 > ""%TEMP%\cf_map.log"" 2>&1"""
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+      "$log = Join-Path $env:TEMP 'cf_map.log'; " ^
+      "for ($i=0; $i -lt 30; $i++) { " ^
+      "  Start-Sleep -Seconds 1; " ^
+      "  if (Test-Path $log) { " ^
+      "    $m = Select-String -Path $log -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' | Select-Object -First 1; " ^
+      "    if ($m) { " ^
+      "      $u = $m.Matches[0].Value; " ^
+      "      Write-Host ('[squaremap] Live map URL: ' + $u) -ForegroundColor Green; " ^
+      "      break " ^
+      "    } " ^
+      "  } " ^
+      "}"
+)
+
+del /f /q "%TEMP%\run_hidden.vbs" >nul 2>nul
+
+if not exist "%~dp0server\fabric-server-launch.jar" (
+    echo ERROR: fabric-server-launch.jar not found in "%~dp0server\"!
+    taskkill /im playit.exe /f >nul 2>nul
+    taskkill /im cloudflared.exe /f >nul 2>nul
+    rmdir /s /q "%LOCALAPPDATA%\playit_gg" 2>nul
+    pause
+    exit /b 1
+)
+
+echo Starting MC Server with %RAM%GB RAM (rclone checkpoints every 10 min)...
+pushd "%~dp0server"
+call "%JAVA_CMD%" -Xms%RAM%G -Xmx%RAM%G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 -jar fabric-server-launch.jar nogui
+set "MC_EXIT=%ERRORLEVEL%"
+if "%MC_EXIT%"=="123" set "MC_EXIT=0"
+popd
+
+:: Cleanup
+taskkill /im playit.exe /f >nul 2>nul
+taskkill /im cloudflared.exe /f >nul 2>nul
+powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*backup.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+timeout /t 1 /nobreak >nul
+rmdir /s /q "%LOCALAPPDATA%\playit_gg" 2>nul
+
+if exist "%~dp0server\world\session.lock" del /f /q "%~dp0server\world\session.lock" >nul 2>nul
+
+echo Server stopped!
+if "%MC_EXIT%"=="0" (
+    if exist "%~dp0backup.ps1" (
+        echo Uploading final state to current/ on Drive...
+        powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0backup.ps1" -Mode "final"
+    )
+) else (
+    echo Server exited with code %MC_EXIT% -- skipping final sync.
+)
+pause

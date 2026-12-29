@@ -1,0 +1,154 @@
+#!/usr/bin/env bash
+set -e
+cd "$(dirname "$0")"
+
+RCLONE_DIR="./rclone"
+RCLONE_BIN="$RCLONE_DIR/rclone"
+REMOTE_BASE="gdrive:mc-server"
+CURRENT_PATH="$REMOTE_BASE/current"
+
+EXCLUDES=(
+  --exclude "logs/**"
+  --exclude "crash-reports/**"
+  --exclude "cache/**"
+  --exclude "libraries/**"
+  --exclude ".fabric/**"
+  --exclude "squaremap/web/tiles/**"
+  --exclude "*.zip"
+  --exclude ".tmp_sync/**"
+  --exclude "_prev_backup*/**"
+  --exclude "runtime/**"
+  --exclude "playit/**"
+  --exclude "cloudflared/**"
+  --exclude "rclone/**"
+  --exclude "gdrive.env"
+  --exclude ".git/**"
+  --exclude "session.lock"
+)
+
+ensure_rclone() {
+  if [[ -x "$RCLONE_BIN" ]]; then return; fi
+  echo "[rclone] Downloading portable binary..."
+  mkdir -p "$RCLONE_DIR"
+  ARCH=$(uname -m)
+  case "$ARCH" in
+    x86_64|amd64) RARCH="amd64" ;;
+    aarch64|arm64) RARCH="arm64" ;;
+    *) echo "Unsupported arch"; exit 1 ;;
+  esac
+  TMP="/tmp/rclone-linux.zip"
+  curl -fsSL "https://downloads.rclone.org/rclone-current-linux-${RARCH}.zip" -o "$TMP"
+  unzip -qo "$TMP" -d /tmp
+  EXTRACTED=$(find /tmp -maxdepth 1 -type d -name "rclone-v*" | head -n1)
+  cp "$EXTRACTED/rclone" "$RCLONE_BIN"
+  chmod +x "$RCLONE_BIN"
+  rm -rf "$TMP" "$EXTRACTED"
+}
+
+test_rclone_config() {
+  if ! "$RCLONE_BIN" listremotes 2>/dev/null | grep -q "^gdrive:"; then
+    echo "rclone remote 'gdrive' not found. Run: ./rclone/rclone config"
+    exit 1
+  fi
+}
+
+server_path() {
+  if [[ -d "./server" ]]; then echo "./server"; else echo "."; fi
+}
+
+# Get newest mod time as unix timestamp
+newest_local() {
+  local SRC
+  SRC=$(server_path)
+  find "$SRC" -type f \
+    ! -path "*/logs/*" ! -path "*/cache/*" ! -path "*/libraries/*" \
+    ! -path "*/.fabric/*" ! -path "*/crash-reports/*" \
+    -printf '%T@\n' 2>/dev/null | sort -nr | head -n1
+}
+
+newest_remote() {
+  # Use lsjson and pick the max ModTime
+  "$RCLONE_BIN" lsjson "$CURRENT_PATH" --files-only -R --max-depth 4 2>/dev/null | \
+    python3 -c '
+import sys, json
+from datetime import datetime
+data = json.load(sys.stdin)
+if not data:
+    print(0)
+else:
+    times = []
+    for f in data:
+        try:
+            t = datetime.fromisoformat(f["ModTime"].replace("Z", "+00:00")).timestamp()
+            times.append(t)
+        except: pass
+    print(max(times) if times else 0)
+' 2>/dev/null || echo 0
+}
+
+ensure_rclone
+test_rclone_config
+
+echo "=================================================="
+echo "     MC-SERVER AUTO-SYNC"
+echo "=================================================="
+echo "Comparing local vs current/ on Drive..."
+
+LOCAL_TS=$(newest_local)
+REMOTE_TS=$(newest_remote)
+
+LOCAL_TS=${LOCAL_TS%.*}   # strip decimals
+REMOTE_TS=${REMOTE_TS%.*}
+
+echo ""
+if [[ -n "$LOCAL_TS" && "$LOCAL_TS" != "0" ]]; then
+  echo "Local newest file : $(date -d "@$LOCAL_TS" "+%Y-%m-%d %H:%M:%S" 2>/dev/null || echo $LOCAL_TS)"
+else
+  echo "Local newest file : (none)"
+  LOCAL_TS=0
+fi
+if [[ -n "$REMOTE_TS" && "$REMOTE_TS" != "0" ]]; then
+  echo "Remote newest file: $(date -d "@$REMOTE_TS" "+%Y-%m-%d %H:%M:%S" 2>/dev/null || echo $REMOTE_TS)"
+else
+  echo "Remote newest file: (none)"
+  REMOTE_TS=0
+fi
+echo ""
+
+THRESHOLD=120   # 2 minutes
+
+if (( REMOTE_TS > LOCAL_TS + THRESHOLD )); then
+  echo "→ Remote is newer. Will PULL (download differences)."
+  ACTION="pull"
+elif (( LOCAL_TS > REMOTE_TS + THRESHOLD )); then
+  echo "→ Local is newer. Will PUSH (upload differences)."
+  ACTION="push"
+else
+  echo "→ Both sides look roughly the same. Nothing to do."
+  exit 0
+fi
+
+echo "Continuing in 5 seconds... (Ctrl+C to cancel)"
+sleep 5
+
+SRC=$(server_path)
+
+if [[ "$ACTION" == "pull" ]]; then
+  if pgrep -f "fabric-server-launch\.jar" >/dev/null 2>&1 || pgrep -f "server-intermediary\.jar" >/dev/null 2>&1; then
+    echo "Server is running – stop it first?"
+    read -r -p "[1] Stop server & continue  [2] Cancel: " A
+    if [[ "$A" == "1" ]]; then
+      [[ -x ./kill_server.sh ]] && ./kill_server.sh
+      sleep 2
+    else
+      echo "Cancelled."; exit 0
+    fi
+  fi
+  echo "Pulling differences from current/ ..."
+  "$RCLONE_BIN" sync "$CURRENT_PATH" "$SRC" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
+else
+  echo "Pushing differences to current/ ..."
+  "$RCLONE_BIN" sync "$SRC" "$CURRENT_PATH" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
+fi
+
+echo "Auto-sync finished successfully."
