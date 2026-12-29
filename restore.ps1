@@ -21,8 +21,12 @@ function Ensure-Rclone {
 }
 
 function Test-RcloneConfig {
-    & $RcloneExe listremotes 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0 -or ((& $RcloneExe listremotes) -notmatch "^gdrive:")) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"  # native stderr redirect must not become terminating in PS 5.1
+    $remotes = & $RcloneExe listremotes 2>$null
+    $remoteExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($remoteExit -ne 0 -or -not ($remotes -match "^gdrive:")) {
         Write-Host "rclone remote 'gdrive' not found. Run: .\rclone\rclone.exe config" -ForegroundColor Red
         exit 1
     }
@@ -34,10 +38,15 @@ function Show-Diffs([string]$RemotePath, [string]$Label) {
     Write-Host "Comparing local ↔ $Label  (this may take a moment)..." -ForegroundColor Cyan
     Write-Host "------------------------------------------------------------"
 
-    # Use rclone check with combined output
+    # Use rclone check with combined output.
+    # Exit codes: 0 = identical, 1 = differences found, >=2 = real error.
     $tmp = Join-Path $env:TEMP "rclone_check_$([guid]::NewGuid().ToString('N')).txt"
-    & $RcloneExe check $src $RemotePath @Excludes --combined $tmp --one-way 2>$null
-    if ($LASTEXITCODE -ne 0) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    & $RcloneExe check $src $RemotePath @Excludes --combined $tmp 2>$null
+    $checkExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($checkExit -ge 2) {
         Remove-Item $tmp -Force -ErrorAction SilentlyContinue
         Write-Host "Could not compare local files with this backup." -ForegroundColor Red
         return

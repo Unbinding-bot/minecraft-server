@@ -24,8 +24,12 @@ function Ensure-Rclone {
 }
 
 function Test-RcloneConfig {
-    & $RcloneExe listremotes 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0 -or ((& $RcloneExe listremotes) -notmatch "^gdrive:")) {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"  # native stderr redirect must not become terminating in PS 5.1
+    $remotes = & $RcloneExe listremotes 2>$null
+    $remoteExit = $LASTEXITCODE
+    $ErrorActionPreference = $prevEap
+    if ($remoteExit -ne 0 -or -not ($remotes -match "^gdrive:")) {
         Write-Host "rclone remote 'gdrive' not found. Run: .\rclone\rclone.exe config" -ForegroundColor Red
         exit 1
     }
@@ -308,12 +312,13 @@ elseif ($Choice -eq "1") {
             $i++
         }
         $pick = Read-Host "Select checkpoint number"
-        if (-not $map.ContainsKey([int]$pick)) {
+        $pickNum = 0
+        if (-not [int]::TryParse($pick, [ref]$pickNum) -or -not $map.ContainsKey($pickNum)) {
             Write-Host "Invalid selection." -ForegroundColor Red
             exit 1
         }
-        $remote = "$CheckDir/$($map[[int]$pick])"
-        $label = $map[[int]$pick]
+        $remote = "$CheckDir/$($map[$pickNum])"
+        $label = $map[$pickNum]
     }
     else {
         $remote = $CurrentPath

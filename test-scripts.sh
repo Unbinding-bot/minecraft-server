@@ -89,6 +89,47 @@ test "$(wc -l < "$RCLONE_LOG")" -eq 2
 grep -q -- '--dry-run' "$RCLONE_LOG"
 ! grep -q 'unexpected destructive sync' "$RCLONE_LOG"
 
+echo "[test] restore.sh shows diffs when rclone check exits 1"
+mkdir -p "$tmp/restore/rclone" "$tmp/restore/bin" "$tmp/restore/server/world"
+cp restore.sh sync-config.sh sync.conf "$tmp/restore/"
+cat > "$tmp/restore/rclone/rclone" <<'MOCK'
+#!/usr/bin/env bash
+case "$1" in
+  listremotes) echo 'gdrive:' ;;
+  lsf) echo '2026-01-01_12-00/' ;;
+  check)
+    # Simulate a backup that differs: exit 1 (differences), not an error
+    combined=""
+    prev=""
+    for a in "$@"; do
+      [[ "$prev" == "--combined" ]] && combined="$a"
+      prev="$a"
+    done
+    printf '* world/level.dat\n- oldsave.dat\n' > "$combined"
+    exit 1 ;;
+  *) exit 0 ;;
+esac
+MOCK
+printf '#!/bin/sh\nexit 1\n' > "$tmp/restore/bin/pgrep"
+chmod +x "$tmp/restore/rclone/rclone" "$tmp/restore/bin/pgrep"
+out=$(cd "$tmp/restore" && PATH="$tmp/restore/bin:$PATH" bash ./restore.sh <<< $'1\n1\n\n' 2>&1)
+grep -q "Files that DIFFER" <<<"$out"
+! grep -q "Could not compare" <<<"$out"
+
+echo "[test] restore.sh reports real rclone errors"
+cat > "$tmp/restore/rclone/rclone" <<'MOCK'
+#!/usr/bin/env bash
+case "$1" in
+  listremotes) echo 'gdrive:' ;;
+  lsf) echo '2026-01-01_12-00/' ;;
+  check) exit 3 ;;
+  *) exit 0 ;;
+esac
+MOCK
+chmod +x "$tmp/restore/rclone/rclone"
+out=$(cd "$tmp/restore" && PATH="$tmp/restore/bin:$PATH" bash ./restore.sh <<< $'1\n1\n\n' 2>&1 || true)
+grep -q "Could not compare" <<<"$out"
+
 git diff --check
 
 if command -v pwsh >/dev/null 2>&1; then

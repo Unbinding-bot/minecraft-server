@@ -50,7 +50,10 @@ show_diffs() {
   echo "------------------------------------------------------------"
 
   TMP=$(mktemp)
-  if ! "$RCLONE_BIN" check "$SRC" "$REMOTE_PATH" "${EXCLUDES[@]}" --combined "$TMP" --one-way 2>/dev/null; then
+  status=0
+  # rclone check exits 0 when identical, 1 when differences found, >=2 on real errors
+  "$RCLONE_BIN" check "$SRC" "$REMOTE_PATH" "${EXCLUDES[@]}" --combined "$TMP" 2>/dev/null || status=$?
+  if (( status >= 2 )); then
     rm -f "$TMP"
     echo "Could not compare local files with this backup." >&2
     return 1
@@ -192,7 +195,7 @@ echo " [3] ${SYNC_CONFIG[restore.choice.cancel]}"
 read -r -p "${SYNC_CONFIG[restore.prompt.action]} " ACTION
 
 if [[ "$ACTION" == "1" ]]; then
-  show_diffs "$REMOTE_PATH" "$LABEL"
+  show_diffs "$REMOTE_PATH" "$LABEL" || true
   echo ""
   read -r -p "Press Enter to exit..."
 elif [[ "$ACTION" == "2" ]]; then

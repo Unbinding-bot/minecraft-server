@@ -108,7 +108,19 @@ function Write-ScriptLog([string]$Message) {
 function Acquire-ScriptLock([string]$Operation) {
     $script:ScriptLockPath = Join-Path $env:TEMP "mc-server-$Operation.lock"
     if (Test-Path $script:ScriptLockPath) {
-        throw "Another $Operation operation is already running."
+        # PowerShell traps don't fire on `exit`, so a previous run can leave a
+        # stale lock. Treat a lock whose recorded pid no longer exists as stale.
+        $stale = $false
+        try {
+            $lockPid = Get-Content (Join-Path $script:ScriptLockPath "pid") -ErrorAction Stop
+            if (-not (Get-Process -Id $lockPid -ErrorAction SilentlyContinue)) { $stale = $true }
+        } catch { $stale = $true }
+        if ($stale) {
+            Write-ScriptLog "removing stale lock: $Operation"
+            Remove-Item $script:ScriptLockPath -Recurse -Force -ErrorAction SilentlyContinue
+        } else {
+            throw "Another $Operation operation is already running."
+        }
     }
     New-Item -ItemType Directory -Path $script:ScriptLockPath -Force | Out-Null
     Set-Content -LiteralPath (Join-Path $script:ScriptLockPath "pid") -Value $PID
