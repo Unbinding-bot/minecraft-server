@@ -382,6 +382,7 @@ Only different/missing files will be transferred."
   fi
   echo "Uploading (only differences)..."
   "$RCLONE_BIN" sync "$SRC" "$CURRENT_PATH" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
+  log_event "current sync completed"
   echo "SUCCESS! current/ updated on Drive."
 else
   echo "Invalid choice."
