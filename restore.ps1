@@ -74,8 +74,8 @@ function Show-Diffs([string]$RemotePath, [string]$Label) {
     $differ     = @()
 
     foreach ($line in $lines) {
-        if ($line -match '^\+ (.+)$') { $onlyRemote += $Matches[1] }
-        elseif ($line -match '^\- (.+)$') { $onlyLocal  += $Matches[1] }
+        if ($line -match '^\+ (.+)$') { $onlyLocal  += $Matches[1] }
+        elseif ($line -match '^\- (.+)$') { $onlyRemote += $Matches[1] }
         elseif ($line -match '^\* (.+)$') { $differ     += $Matches[1] }
     }
 
@@ -102,7 +102,7 @@ function Show-Diffs([string]$RemotePath, [string]$Label) {
     }
 
     if ($onlyLocal.Count -gt 0) {
-        Write-Host "`nOnly local (will stay unless you delete them):" -ForegroundColor DarkYellow
+        Write-Host "`nOnly local (will remain after restore):" -ForegroundColor DarkYellow
         $onlyLocal | Select-Object -First 20 | ForEach-Object { Write-Host "  - $_" }
         if ($onlyLocal.Count -gt 20) { Write-Host "  ... and $($onlyLocal.Count - 20) more" }
     }
@@ -201,7 +201,7 @@ elseif ($action -eq "2") {
 
     $src = Get-ServerPath
     Write-Host "Restoring..." -ForegroundColor Cyan
-    & $RcloneExe sync $chosen.Path $src @Excludes --create-empty-src-dirs -P --stats-one-line
+    & $RcloneExe copy $chosen.Path $src @Excludes --create-empty-src-dirs -P --stats-one-line
     if ($LASTEXITCODE -eq 0) {
         Write-Host "SUCCESS! Restored from $($chosen.Label)" -ForegroundColor Green
     } else {

@@ -16,6 +16,6 @@ pkill -f "backup\." 2>/dev/null || true
 sleep 1
 pkill -9 -f "playit" 2>/dev/null || true
 
-rm -rf "${XDG_CONFIG_HOME:-$HOME/.config}/playit_gg" 2>/dev/null || true
 rm -f "server/world/session.lock" "world/session.lock"
-echo "[kill] Cleaned up Playit config and removed session.lock files."
+rm -f /tmp/playit_mc.sock
+echo "[kill] Removed session.lock files."

@@ -14,12 +14,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
 
 timeout /t 1 /nobreak >nul
 
-if exist "%LOCALAPPDATA%\playit_gg" (
-    rmdir /s /q "%LOCALAPPDATA%\playit_gg" 2>nul
-    echo [kill] Cleaned up temporary Playit config.
-)
-
 if exist "server\world\session.lock" del /f /q "server\world\session.lock"
 if exist "world\session.lock" del /f /q "world\session.lock"
+del /f /q "%TEMP%\playit_mc.sock" >nul 2>nul
 echo [kill] Removed session.lock files.
 pause

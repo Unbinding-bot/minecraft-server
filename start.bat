@@ -60,12 +60,8 @@ if exist "%~dp0backup.ps1" (
 )
 
 :: Playit
-if exist "%~dp0playit\playit.exe" (
-    if exist "%~dp0playit\playit.toml" (
-        if not exist "%LOCALAPPDATA%\playit_gg" mkdir "%LOCALAPPDATA%\playit_gg"
-        copy /y "%~dp0playit\playit.toml" "%LOCALAPPDATA%\playit_gg\playit.toml" >nul
-    )
-    wscript //nologo "%TEMP%\run_hidden.vbs" """%~dp0playit\playit.exe"""
+if exist "%~dp0playit\playit.exe" if exist "%~dp0playit\playit.toml" (
+    wscript //nologo "%TEMP%\run_hidden.vbs" """%~dp0playit\playit.exe"" --secret-path ""%~dp0playit\playit.toml"" --socket-path ""%TEMP%\playit_mc.sock"""
     echo [playit] Started portable tunnel silently in the background.
 )
 
@@ -111,7 +107,7 @@ taskkill /im playit.exe /f >nul 2>nul
 taskkill /im cloudflared.exe /f >nul 2>nul
 powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*backup.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 timeout /t 1 /nobreak >nul
-rmdir /s /q "%LOCALAPPDATA%\playit_gg" 2>nul
+del /f /q "%TEMP%\playit_mc.sock" >nul 2>nul
 
 if exist "%~dp0server\world\session.lock" del /f /q "%~dp0server\world\session.lock" >nul 2>nul
 

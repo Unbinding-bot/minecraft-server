@@ -76,8 +76,8 @@ show_diffs() {
 
   while IFS= read -r line; do
     case "$line" in
-      "+ "*) ONLY_REMOTE+=("${line:2}") ;;
-      "- "*) ONLY_LOCAL+=("${line:2}") ;;
+      "+ "*) ONLY_LOCAL+=("${line:2}") ;;
+      "- "*) ONLY_REMOTE+=("${line:2}") ;;
       "* "*) DIFFER+=("${line:2}") ;;
     esac
   done < "$TMP"
@@ -226,7 +226,7 @@ elif [[ "$ACTION" == "2" ]]; then
 
   SRC=$(server_path)
   echo "Restoring..."
-  "$RCLONE_BIN" sync "$REMOTE_PATH" "$SRC" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
+  "$RCLONE_BIN" copy "$REMOTE_PATH" "$SRC" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
   echo "SUCCESS! Restored from $LABEL"
 else
   echo "Cancelled."
