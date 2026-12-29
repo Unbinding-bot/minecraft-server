@@ -45,15 +45,18 @@ newest_local() {
   find "$SRC" -type f \
     ! -path "*/logs/*" ! -path "*/cache/*" ! -path "*/libraries/*" \
     ! -path "*/.fabric/*" ! -path "*/crash-reports/*" \
-    -printf '%T@\n' 2>/dev/null | sort -nr | head -n1
+    -printf '%T@\n' 2>/dev/null | LC_ALL=C sort -nr | head -n1
 }
 
 newest_remote() {
   local json
-  json=$("$RCLONE_BIN" lsjson "$CURRENT_PATH" --files-only -R --max-depth 4) || {
-    echo "Failed to read remote file timestamps from $CURRENT_PATH." >&2
-    return 1
-  }
+  # Missing remote folder is normal on first-ever sync — treat as empty.
+  if ! "$RCLONE_BIN" lsjson "$CURRENT_PATH" --files-only -R --max-depth 4 > /tmp/mc-autosync-lsjson.$$ 2>/dev/null; then
+    rm -f /tmp/mc-autosync-lsjson.$$
+    return 0
+  fi
+  json=$(cat /tmp/mc-autosync-lsjson.$$)
+  rm -f /tmp/mc-autosync-lsjson.$$
   python3 -c '
 import sys, json
 from datetime import datetime

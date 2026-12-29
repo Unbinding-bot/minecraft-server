@@ -21,8 +21,9 @@ if ($java) {
 Check "Java 21 available" $java21
 $rclone = Join-Path $PSScriptRoot "rclone\rclone.exe"
 if (Test-Path $rclone) {
-    & $rclone listremotes 2>$null
-    Check "rclone remote gdrive" (($LASTEXITCODE -eq 0) -and ((& $rclone listremotes) -match '^gdrive:'))
+    $remoteName = ($SyncConfig["remote_base"] -split ":")[0]
+    $remotes = & $rclone listremotes 2>$null
+    Check "rclone remote $remoteName" (($LASTEXITCODE -eq 0) -and ($remotes -match "^$remoteName:`$"))
 }
 else {
     Check "Portable rclone binary" $false

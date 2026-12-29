@@ -6,15 +6,18 @@ Write-Host "=================================================="
 Write-Host "     MC-SERVER STATUS"
 Write-Host "=================================================="
 Write-Host "Server folder: $src"
-$java = Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -like "*fabric-server-launch.jar*" }
+$serverJar = Join-Path $src "fabric-server-launch.jar"
+$intermediaryJar = Join-Path $src "server-intermediary.jar"
+$java = Get-CimInstance Win32_Process -Filter "Name='java.exe' OR Name='javaw.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -and ($_.CommandLine -like "*$serverJar*" -or $_.CommandLine -like "*$intermediaryJar*") }
 Write-Host ("Server: {0}" -f $(if ($java) { "RUNNING" } else { "STOPPED" }))
-$locks = @((Join-Path $src "world\session.lock"), (Join-Path $PSScriptRoot "world\session.lock"))
-Write-Host ("Session lock: {0}" -f $(if ($locks | Where-Object { Test-Path $_ }) { "PRESENT" } else { "CLEAN" }))
+$lock = Join-Path $src "world\session.lock"
+Write-Host ("Session lock: {0}" -f $(if (Test-Path $lock) { "PRESENT" } else { "CLEAN" }))
 $world = Join-Path $src "world"
 if (Test-Path $world) {
     $size = (Get-ChildItem $world -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum
-    Write-Host ("World size: {0:N2} GB" -f ($size / 1GB))
+    $sizeGb = if ($size) { $size / 1GB } else { 0 }
+    Write-Host ("World size: {0:N2} GB" -f $sizeGb)
 }
 $drive = (Get-PSDrive -Name ([IO.Path]::GetPathRoot($PSScriptRoot).TrimEnd(":\")) -ErrorAction SilentlyContinue)
 if ($drive) { Write-Host ("Available disk: {0:N2} GB" -f ($drive.Free / 1GB)) }

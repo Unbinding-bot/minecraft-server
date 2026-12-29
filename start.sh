@@ -21,6 +21,10 @@ fi
 
 read -r -p "Enter RAM allocation in GB (press Enter for $DEFAULT_RAM): " RAM
 RAM=${RAM:-$DEFAULT_RAM}
+if ! [[ "$RAM" =~ ^[0-9]+$ ]] || (( RAM < 1 || RAM > 64 )); then
+  echo "[Start] Invalid RAM value '$RAM' — using default ${DEFAULT_RAM}GB."
+  RAM=$DEFAULT_RAM
+fi
 
 # Start background checkpoint loop
 if [[ "$DO_CHECKPOINTS" == "yes" && -x ./backup.sh ]]; then

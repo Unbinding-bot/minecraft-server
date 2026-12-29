@@ -19,10 +19,11 @@ fi
 check "Java 21 available" "$java21"
 
 if [[ -x ./rclone/rclone ]]; then
-  if ./rclone/rclone listremotes 2>/dev/null | grep -q "^gdrive:"; then
-    check "rclone remote gdrive" 0
+  REMOTE_NAME="${SYNC_CONFIG[remote_base]%%:*}"
+  if ./rclone/rclone listremotes 2>/dev/null | grep -q "^${REMOTE_NAME}:$"; then
+    check "rclone remote $REMOTE_NAME" 0
   else
-    check "rclone remote gdrive" 1
+    check "rclone remote $REMOTE_NAME" 1
   fi
 else
   check "Portable rclone binary" 1

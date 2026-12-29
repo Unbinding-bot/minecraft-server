@@ -68,6 +68,18 @@ if not defined JAVA_CMD (
 
 set /p RAM="Enter RAM allocation in GB (press Enter for %DEFAULT_RAM%): "
 if "%RAM%"=="" set "RAM=%DEFAULT_RAM%"
+echo %RAM%| findstr /r "^[0-9][0-9]*$" >nul 2>nul || (
+    echo [Start] Invalid RAM value "%RAM%" - using default %DEFAULT_RAM%GB.
+    set "RAM=%DEFAULT_RAM%"
+)
+if %RAM% LSS 1 (
+    echo [Start] Invalid RAM value "%RAM%" - using default %DEFAULT_RAM%GB.
+    set "RAM=%DEFAULT_RAM%"
+)
+if %RAM% GTR 64 (
+    echo [Start] Invalid RAM value "%RAM%" - using default %DEFAULT_RAM%GB.
+    set "RAM=%DEFAULT_RAM%"
+)
 
 :: Create temporary silent launcher helper
 echo CreateObject("WScript.Shell").Run WScript.Arguments(0), 0, False > "%TEMP%\run_hidden.vbs"

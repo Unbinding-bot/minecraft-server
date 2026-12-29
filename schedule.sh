@@ -11,11 +11,11 @@ echo " [4] Remove schedule"
 read -r -p "Choice: " choice
 
 case "$choice" in
-  1) cron="*/30 * * * * $ROOT/backup.sh checkpoint >> $ROOT/logs/scheduler.log 2>&1" ;;
-  2) cron="0 * * * * $ROOT/backup.sh checkpoint >> $ROOT/logs/scheduler.log 2>&1" ;;
-  3) cron="0 */6 * * * $ROOT/backup.sh checkpoint >> $ROOT/logs/scheduler.log 2>&1" ;;
+  1) cron="*/30 * * * * \"$ROOT/backup.sh\" checkpoint >> \"$ROOT/logs/scheduler.log\" 2>&1" ;;
+  2) cron="0 * * * * \"$ROOT/backup.sh\" checkpoint >> \"$ROOT/logs/scheduler.log\" 2>&1" ;;
+  3) cron="0 */6 * * * \"$ROOT/backup.sh\" checkpoint >> \"$ROOT/logs/scheduler.log\" 2>&1" ;;
   4)
-    crontab -l 2>/dev/null | grep -v "$ROOT/backup.sh checkpoint" | crontab - 2>/dev/null || true
+    crontab -l 2>/dev/null | grep -vF "$ROOT/backup.sh" | crontab - 2>/dev/null || true
     echo "Schedule removed."
     exit 0
     ;;
@@ -24,7 +24,7 @@ esac
 
 mkdir -p "$ROOT/logs"
 tmp=$(mktemp)
-crontab -l 2>/dev/null | grep -v "$ROOT/backup.sh checkpoint" > "$tmp" || true
+crontab -l 2>/dev/null | grep -vF "$ROOT/backup.sh" > "$tmp" || true
 echo "$cron" >> "$tmp"
 crontab "$tmp"
 rm -f "$tmp"
