@@ -25,7 +25,7 @@ ensure_rclone() {
   TMP="/tmp/rclone-linux.zip"
   curl -fsSL "https://downloads.rclone.org/rclone-current-linux-${RARCH}.zip" -o "$TMP"
   unzip -qo "$TMP" -d /tmp
-  EXTRACTED=$(find /tmp -maxdepth 1 -type d -name "rclone-v*" | head -n1)
+  EXTRACTED=$(find /tmp -maxdepth 1 -type d -name "rclone-v*" | head -n1 || true)
   mkdir -p "$RCLONE_DIR"
   cp "$EXTRACTED/rclone" "$RCLONE_BIN"
   chmod +x "$RCLONE_BIN"
@@ -44,10 +44,12 @@ test_rclone_config() {
 newest_local() {
   local SRC
   SRC=$(server_path)
+  # `|| true`: head -n1 exits early and SIGPIPEs sort (141) on big trees;
+  # pipefail would otherwise kill the whole script after the banner.
   find "$SRC" -type f \
     ! -path "*/logs/*" ! -path "*/cache/*" ! -path "*/libraries/*" \
     ! -path "*/.fabric/*" ! -path "*/crash-reports/*" \
-    -printf '%T@\n' 2>/dev/null | LC_ALL=C sort -nr | head -n1
+    -printf '%T@\n' 2>/dev/null | LC_ALL=C sort -nr | head -n1 || true
 }
 
 newest_remote() {
