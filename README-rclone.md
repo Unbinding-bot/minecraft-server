@@ -36,6 +36,8 @@
 | `restore.bat` / `restore.ps1` / `restore.sh` | Browse backups, show per-file diffs + timestamps, restore any of them |
 | `autosync.bat` / `autosync.ps1` / `autosync.sh` | Automatically decides whether to push or pull based on newest file times |
 
+On Linux, use `./start.sh` (not `start.bat`). The shell scripts are executable in Git; if that permission was lost when copying the files, run `chmod +x ./*.sh` once from this folder.
+
 ## Drive layout
 
 ```

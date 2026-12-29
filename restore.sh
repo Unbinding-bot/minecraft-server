@@ -93,7 +93,7 @@ show_diffs() {
     echo "Files that DIFFER:"
     local count=0
     for f in "${DIFFER[@]}"; do
-      ((count++))
+      ((count += 1))
       if (( count > 40 )); then
         echo "  ... and $(( ${#DIFFER[@]} - 40 )) more"
         break
@@ -113,7 +113,7 @@ show_diffs() {
     echo "Only on Drive (will be downloaded on restore):"
     local count=0
     for f in "${ONLY_REMOTE[@]}"; do
-      ((count++))
+      ((count += 1))
       if (( count > 30 )); then echo "  ... and $(( ${#ONLY_REMOTE[@]} - 30 )) more"; break; fi
       echo "  + $f"
     done
@@ -124,7 +124,7 @@ show_diffs() {
     echo "Only local:"
     local count=0
     for f in "${ONLY_LOCAL[@]}"; do
-      ((count++))
+      ((count += 1))
       if (( count > 20 )); then echo "  ... and $(( ${#ONLY_LOCAL[@]} - 20 )) more"; break; fi
       echo "  - $f"
     done
@@ -150,7 +150,7 @@ IDX=1
 # current
 if "$RCLONE_BIN" lsf "$CURRENT_PATH" --max-depth 1 >/dev/null 2>&1; then
   BACKUPS+=("$IDX|current|$CURRENT_PATH")
-  ((IDX++))
+  ((IDX += 1))
 fi
 
 # checkpoints
@@ -158,7 +158,7 @@ mapfile -t CPS < <("$RCLONE_BIN" lsf "$CHECK_DIR" --dirs-only 2>/dev/null | sort
 for c in "${CPS[@]}"; do
   name="${c%/}"
   BACKUPS+=("$IDX|checkpoint $name|$CHECK_DIR/$name")
-  ((IDX++))
+  ((IDX += 1))
 done
 
 if [[ ${#BACKUPS[@]} -eq 0 ]]; then

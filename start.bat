@@ -20,22 +20,21 @@ if not defined JAVA_CMD (
     )
 )
 
-if not defined JAVA_CMD (
-    where java >nul 2>nul
-    if %ERRORLEVEL% EQU 0 (
-        set "JAVA_CMD=java"
-    )
-)
+if not defined JAVA_CMD set "JAVA_VERSION="
+if not defined JAVA_CMD for /f "tokens=3" %%V in ('java -version 2^>^&1 ^| findstr /C:"version"') do set "JAVA_VERSION=%%~V"
+if not defined JAVA_CMD if "%JAVA_VERSION:~0,3%"=="21." set "JAVA_CMD=java"
 
 if not defined JAVA_CMD (
     echo [Java] Java 21 not found -- downloading Eclipse Temurin 21...
     powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+      "$ErrorActionPreference = 'Stop'; " ^
       "$zip = Join-Path $env:TEMP 'temurin21.zip'; $ext = Join-Path $env:TEMP 'temurin21_ext'; " ^
       "Remove-Item $zip, $ext -Recurse -Force -ErrorAction SilentlyContinue; " ^
       "New-Item -ItemType Directory -Path '%~dp0runtime' -Force | Out-Null; " ^
-      "Invoke-WebRequest -Uri 'https://github.com/adoptium/temurin21-binaries/releases/latest/download/OpenJDK21U-jdk_x64_windows_hotspot_21.0.5_11.zip' -OutFile $zip; " ^
+      "Invoke-WebRequest -Uri 'https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jdk/hotspot/normal/eclipse' -OutFile $zip; " ^
       "Expand-Archive -Path $zip -DestinationPath $ext -Force; " ^
-      "$inner = Get-ChildItem $ext | Select-Object -First 1; " ^
+      "$inner = Get-ChildItem $ext -Directory | Select-Object -First 1; " ^
+      "if (-not $inner) { throw 'Java archive did not contain a JDK directory.' }; " ^
       "if (Test-Path '%~dp0runtime\java21-win') { Remove-Item '%~dp0runtime\java21-win' -Recurse -Force }; " ^
       "Move-Item $inner.FullName '%~dp0runtime\java21-win'; " ^
       "Remove-Item $zip, $ext -Recurse -Force -ErrorAction SilentlyContinue"

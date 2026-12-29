@@ -99,7 +99,7 @@ if [[ "$CHOICE" == "1" ]]; then
       name="${c%/}"
       echo " [$i] $name"
       MAP[$i]="$name"
-      ((i++))
+      ((i += 1))
     done
     read -r -p "Select checkpoint number: " PICK
     if [[ -z "${MAP[$PICK]}" ]]; then
