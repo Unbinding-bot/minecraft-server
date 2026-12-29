@@ -1,10 +1,10 @@
 param([string]$Choice)
 
-Set-Location $PSScriptRoot
 $ErrorActionPreference = "Stop"
-. (Join-Path $PSScriptRoot "sync-config.ps1")
+. (Join-Path $PSScriptRoot "sync-config.ps1")   # defines $Root
+Set-Location $Root
 
-$RcloneDir   = Join-Path $PSScriptRoot "rclone"
+$RcloneDir   = Join-Path $Root "rclone"
 $RcloneExe   = Join-Path $RcloneDir "rclone.exe"
 $RemoteBase  = $SyncConfig["remote_base"]
 $CurrentPath = "$RemoteBase/current"
@@ -29,8 +29,9 @@ function Test-RcloneConfig {
     $remotes = & $RcloneExe listremotes 2>$null
     $remoteExit = $LASTEXITCODE
     $ErrorActionPreference = $prevEap
-    if ($remoteExit -ne 0 -or -not ($remotes -match "^gdrive:")) {
-        Write-Host "rclone remote 'gdrive' not found. Run: .\rclone\rclone.exe config" -ForegroundColor Red
+    $remoteName = ($RemoteBase -split ':')[0]
+    if ($remoteExit -ne 0 -or -not ($remotes -match "^$remoteName:")) {
+        Write-Host "rclone remote '$remoteName' not found. Run: .\rclone\rclone.exe config" -ForegroundColor Red
         exit 1
     }
 }
@@ -221,8 +222,9 @@ function Invoke-SelectiveSync([string]$ServerPath) {
         if ($javaRunning) {
             Write-Host "Minecraft server is running. Stop it before downloading files." -ForegroundColor Yellow
             $answer = Read-Host "[1] Stop server and continue  [2] Cancel"
-            if ($answer -eq "1" -and (Test-Path ".\kill_server.bat")) {
-                & .\kill_server.bat
+            $killBat = Join-Path $Root "windows\kill_server.bat"
+            if ($answer -eq "1" -and (Test-Path $killBat)) {
+                & $killBat
                 Start-Sleep -Seconds 2
             }
             else {
@@ -334,7 +336,7 @@ elseif ($Choice -eq "1") {
         Write-Host "Minecraft server is running! It is strongly recommended to stop it first." -ForegroundColor Red
         $ans = Read-Host "[1] Stop server and continue  [2] Cancel"
         if ($ans -eq "1") {
-            if (Test-Path ".\kill_server.bat") { & .\kill_server.bat }
+            if (Test-Path (Join-Path $Root "windows\kill_server.bat")) { & (Join-Path $Root "windows\kill_server.bat") }
             Start-Sleep -Seconds 2
         } else {
             Write-Host "Cancelled." -ForegroundColor Yellow

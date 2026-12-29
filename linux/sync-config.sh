@@ -1,6 +1,16 @@
-CONFIG_FILE="$(dirname "${BASH_SOURCE[0]}")/sync.conf"
+# This file lives in <ROOT>/linux/. ROOT is the live server folder that
+# holds server/, rclone/, playit/, cloudflared/, runtime/, logs/ and config/.
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+ROOT="$(dirname "$SCRIPT_DIR")"
+if [[ ! -d "$ROOT" ]]; then
+  echo "Could not locate the server root folder (parent of linux/)." >&2
+  exit 1
+fi
+
+CONFIG_FILE="$ROOT/config/sync.conf"
 if [[ ! -f "$CONFIG_FILE" ]]; then
   echo "Shared config not found: $CONFIG_FILE" >&2
+  echo "  (expected config/sync.conf under $ROOT)" >&2
   exit 1
 fi
 
@@ -82,17 +92,18 @@ bool_setting() {
 }
 
 server_path() {
-  if [[ -d "./server" ]]; then
-    echo "./server"
+  if [[ -d "$ROOT/server" ]]; then
+    echo "$ROOT/server"
   else
-    echo "ERROR: Required server folder is missing: $(pwd -P)/server" >&2
+    echo "ERROR: Required server folder is missing: $ROOT/server" >&2
+    echo "  (expected server/ under $ROOT - run the launcher to set it up)" >&2
     return 1
   fi
 }
 
 log_event() {
-  mkdir -p "$PWD/logs"
-  printf '[%(%Y-%m-%d %H:%M:%S)T] %s\n' -1 "$*" >> "$PWD/logs/mc-server.log"
+  mkdir -p "$ROOT/logs"
+  printf '[%(%Y-%m-%d %H:%M:%S)T] %s\n' -1 "$*" >> "$ROOT/logs/mc-server.log"
 }
 
 LOCK_DIR=""

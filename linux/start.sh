@@ -35,8 +35,8 @@ else
   BACKUP_PID=""
 fi
 
-# Java detection / download (same style as before)
-JAVA_BIN="./runtime/java21-linux/bin/java"
+# Java detection / download (same style as before). Data folders live at $ROOT.
+JAVA_BIN="$ROOT/runtime/java21-linux/bin/java"
 if [[ ! -x "$JAVA_BIN" ]]; then
   if command -v java >/dev/null 2>&1 && java -version 2>&1 | grep -q '"21\.'; then
     JAVA_BIN="java"
@@ -51,34 +51,34 @@ if [[ ! -x "$JAVA_BIN" ]]; then
     TMP_TAR="/tmp/temurin21.tar.gz"
     TMP_EXT="/tmp/temurin21_ext"
     rm -rf "$TMP_TAR" "$TMP_EXT"
-    mkdir -p "$TMP_EXT" "./runtime"
+    mkdir -p "$TMP_EXT" "$ROOT/runtime"
     curl -fL "https://api.adoptium.net/v3/binary/latest/21/ga/linux/${T_ARCH}/jdk/hotspot/normal/eclipse" -o "$TMP_TAR"
     tar -xzf "$TMP_TAR" -C "$TMP_EXT"
-    rm -rf "./runtime/java21-linux"
-    mv "$TMP_EXT"/* "./runtime/java21-linux"
+    rm -rf "$ROOT/runtime/java21-linux"
+    mv "$TMP_EXT"/* "$ROOT/runtime/java21-linux"
     rm -rf "$TMP_TAR" "$TMP_EXT"
-    JAVA_BIN="./runtime/java21-linux/bin/java"
+    JAVA_BIN="$ROOT/runtime/java21-linux/bin/java"
     chmod +x "$JAVA_BIN" 2>/dev/null || true
   fi
 fi
 
-# Playit
+# Playit (data folder at $ROOT/playit)
 PLAYIT_PID=""
 PLAYIT_SOCK="/tmp/playit_mc.sock"
-if [[ -f "./playit/playit.toml" ]]; then
+if [[ -f "$ROOT/playit/playit.toml" ]]; then
   rm -f "$PLAYIT_SOCK"
   PLAYIT_BIN=""
-  if [[ -f "./playit/playit-linux-amd64" ]]; then
-    chmod +x "./playit/playit-linux-amd64" 2>/dev/null || true
-    PLAYIT_BIN="./playit/playit-linux-amd64"
-  elif [[ -f "./playit/playit" ]]; then
-    chmod +x "./playit/playit" 2>/dev/null || true
-    PLAYIT_BIN="./playit/playit"
+  if [[ -f "$ROOT/playit/playit-linux-amd64" ]]; then
+    chmod +x "$ROOT/playit/playit-linux-amd64" 2>/dev/null || true
+    PLAYIT_BIN="$ROOT/playit/playit-linux-amd64"
+  elif [[ -f "$ROOT/playit/playit" ]]; then
+    chmod +x "$ROOT/playit/playit" 2>/dev/null || true
+    PLAYIT_BIN="$ROOT/playit/playit"
   elif command -v playit >/dev/null 2>&1; then
     PLAYIT_BIN="playit"
   fi
   if [[ -n "$PLAYIT_BIN" ]]; then
-    "$PLAYIT_BIN" --secret-path "./playit/playit.toml" --socket-path "$PLAYIT_SOCK" >/tmp/playit_mc.log 2>&1 &
+    "$PLAYIT_BIN" --secret-path "$ROOT/playit/playit.toml" --socket-path "$PLAYIT_SOCK" >/tmp/playit_mc.log 2>&1 &
     PLAYIT_PID=$!
     sleep 2
     if kill -0 "$PLAYIT_PID" 2>/dev/null; then
@@ -90,12 +90,12 @@ if [[ -f "./playit/playit.toml" ]]; then
   fi
 fi
 
-# Cloudflare / squaremap
+# Cloudflare / squaremap (data folder at $ROOT/cloudflared)
 CF_PID=""
-if [[ -f "./cloudflared/cloudflared" ]]; then
-  chmod +x "./cloudflared/cloudflared" 2>/dev/null || true
+if [[ -f "$ROOT/cloudflared/cloudflared" ]]; then
+  chmod +x "$ROOT/cloudflared/cloudflared" 2>/dev/null || true
   rm -f /tmp/cf_map.log
-  ./cloudflared/cloudflared tunnel --url "http://localhost:$MAP_PORT" > /tmp/cf_map.log 2>&1 &
+  "$ROOT/cloudflared/cloudflared" tunnel --url "http://localhost:$MAP_PORT" > /tmp/cf_map.log 2>&1 &
   CF_PID=$!
   for i in $(seq 1 30); do
     sleep 1
@@ -114,7 +114,7 @@ rm -f "$FIFO"
 mkfifo "$FIFO"
 exec 3<>"$FIFO"
 
-(cd server && exec "$( [[ "$JAVA_BIN" == ./* ]] && echo "../$JAVA_BIN" || echo "$JAVA_BIN" )" \
+(cd "$ROOT/server" && exec "$JAVA_BIN" \
   -Xms${RAM}G -Xmx${RAM}G \
   -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 \
   -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC \
@@ -157,7 +157,7 @@ if [[ -n "$CF_PID" ]]; then
   echo "[squaremap] Stopped Cloudflare tunnel."
 fi
 
-rm -f "server/world/session.lock" "world/session.lock"
+rm -f "$ROOT/server/world/session.lock"
 
 if [[ "$EXIT_CODE" -eq 0 ]]; then
   echo "Server stopped cleanly!"

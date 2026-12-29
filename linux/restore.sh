@@ -7,7 +7,7 @@ SRC=$(server_path) || exit 1
 acquire_lock restore || exit 1
 trap 'log_event "restore script exited"; release_lock' EXIT
 
-RCLONE_DIR="./rclone"
+RCLONE_DIR="$ROOT/rclone"
 RCLONE_BIN="$RCLONE_DIR/rclone"
 REMOTE_BASE="${SYNC_CONFIG[remote_base]}"
 CURRENT_PATH="$REMOTE_BASE/current"
@@ -27,14 +27,16 @@ ensure_rclone() {
   curl -fsSL "https://downloads.rclone.org/rclone-current-linux-${RARCH}.zip" -o "$TMP"
   unzip -qo "$TMP" -d /tmp
   EXTRACTED=$(find /tmp -maxdepth 1 -type d -name "rclone-v*" | head -n1)
+  mkdir -p "$RCLONE_DIR"
   cp "$EXTRACTED/rclone" "$RCLONE_BIN"
   chmod +x "$RCLONE_BIN"
   rm -rf "$TMP" "$EXTRACTED"
 }
 
 test_rclone_config() {
-  if ! "$RCLONE_BIN" listremotes 2>/dev/null | grep -q "^gdrive:"; then
-    echo "rclone remote 'gdrive' not found. Run: ./rclone/rclone config"
+  local remote_name="${REMOTE_BASE%%:*}"
+  if ! "$RCLONE_BIN" listremotes 2>/dev/null | grep -q "^${remote_name}:"; then
+    echo "rclone remote '${remote_name}' not found. Run: $RCLONE_BIN config"
     exit 1
   fi
 }
@@ -155,57 +157,87 @@ if [[ ${#BACKUPS[@]} -eq 0 ]]; then
   exit 1
 fi
 
+# Backup selection: taken from $1 when given, otherwise interactive.
+# $1 = menu index, 'current', or a checkpoint name (e.g. 2026-01-01_12-00).
+resolve_selection() {
+  local spec="$1" b i label path
+  for b in "${BACKUPS[@]}"; do
+    IFS='|' read -r i label path <<< "$b"
+    if [[ "$i" == "$spec" || "$label" == "$spec" || "$label" == "checkpoint $spec" ]]; then
+      CHOSEN="$b"
+      return 0
+    fi
+  done
+  return 1
+}
+
 echo ""
 for b in "${BACKUPS[@]}"; do
   IFS='|' read -r i label path <<< "$b"
   echo " [$i] $label"
 done
-echo " [Q] ${SYNC_CONFIG[restore.choice.quit]}"
-echo ""
-
-read -r -p "${SYNC_CONFIG[restore.prompt.backup]} " SEL
-if [[ "$SEL" == "Q" || "$SEL" == "q" ]]; then exit 0; fi
-if [[ ! "$SEL" =~ ^[0-9]+$ ]]; then
-  echo "Invalid selection."
-  exit 1
-fi
 
 CHOSEN=""
-for b in "${BACKUPS[@]}"; do
-  IFS='|' read -r i label path <<< "$b"
-  if [[ "$i" == "$SEL" ]]; then
-    CHOSEN="$b"
-    break
+SEL="${1:-}"
+if [[ -n "$SEL" ]]; then
+  if resolve_selection "$SEL"; then
+    echo "Selected (from argument): $SEL"
+  else
+    echo "Backup '$SEL' not found among available backups." >&2
+    exit 1
   fi
-done
-
-if [[ -z "$CHOSEN" ]]; then
-  echo "Invalid selection."
-  exit 1
+else
+  echo " [Q] ${SYNC_CONFIG[restore.choice.quit]}"
+  echo ""
+  read -r -p "${SYNC_CONFIG[restore.prompt.backup]} " SEL
+  if [[ "$SEL" == "Q" || "$SEL" == "q" ]]; then exit 0; fi
+  if ! resolve_selection "$SEL"; then
+    echo "Invalid selection."
+    exit 1
+  fi
 fi
 
 IFS='|' read -r _ LABEL REMOTE_PATH <<< "$CHOSEN"
 
 echo ""
 echo "Selected: $LABEL"
-echo "What do you want to do?"
-echo " [1] ${SYNC_CONFIG[restore.choice.diffs]}"
-echo " [2] ${SYNC_CONFIG[restore.choice.restore]}"
-echo " [3] ${SYNC_CONFIG[restore.choice.cancel]}"
-read -r -p "${SYNC_CONFIG[restore.prompt.action]} " ACTION
+# Action: taken from $2 when given, otherwise interactive.
+# $2 = diffs | restore | cancel
+if [[ -n "${2:-}" ]]; then
+  case "${2,,}" in
+    diffs|diff)  ACTION=1 ;;
+    restore)     ACTION=2 ;;
+    cancel)      ACTION=3 ;;
+    *) echo "Invalid action '${2}'. Use: diffs | restore | cancel" >&2; exit 1 ;;
+  esac
+else
+  echo "What do you want to do?"
+  echo " [1] ${SYNC_CONFIG[restore.choice.diffs]}"
+  echo " [2] ${SYNC_CONFIG[restore.choice.restore]}"
+  echo " [3] ${SYNC_CONFIG[restore.choice.cancel]}"
+  read -r -p "${SYNC_CONFIG[restore.prompt.action]} " ACTION
+fi
 
 if [[ "$ACTION" == "1" ]]; then
   show_diffs "$REMOTE_PATH" "$LABEL" || true
-  echo ""
-  read -r -p "Press Enter to exit..."
+  if [[ -z "${1:-}" ]]; then
+    echo ""
+    read -r -p "Press Enter to exit..."
+  fi
 elif [[ "$ACTION" == "2" ]]; then
   echo ""
   echo "About to RESTORE from '$LABEL'"
   echo "Only different/missing files will be downloaded."
-  echo "Continuing in 5 seconds... (Ctrl+C to cancel)"
-  sleep 5
+  if [[ -z "${1:-}" ]]; then
+    echo "Continuing in 5 seconds... (Ctrl+C to cancel)"
+    sleep 5
+  fi
 
   if pgrep -f "fabric-server-launch\.jar" >/dev/null 2>&1 || pgrep -f "server-intermediary\.jar" >/dev/null 2>&1; then
+    if [[ -n "${1:-}" ]]; then
+      echo "Server is running - refusing to restore from a scheduled/non-interactive run. Stop the server first." >&2
+      exit 1
+    fi
     echo "Server is running! Stop it first?"
     read -r -p "[1] Yes, stop it  [2] Cancel restore: " A
     if [[ "$A" == "1" ]]; then

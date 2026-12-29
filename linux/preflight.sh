@@ -9,7 +9,7 @@ check() {
 }
 
 server_path=$(server_path 2>/dev/null) || server_path=""
-check "Server folder: $PWD/server" "$([[ -n "$server_path" ]] && echo 0 || echo 1)"
+check "Server folder: $ROOT/server" "$([[ -n "$server_path" ]] && echo 0 || echo 1)"
 check "Server launcher: server/fabric-server-launch.jar" "$([[ -f "$server_path/fabric-server-launch.jar" ]] && echo 0 || echo 1)"
 check "World folder: server/world" "$([[ -d "$server_path/world" ]] && echo 0 || echo 1)"
 java21=1
@@ -18,9 +18,9 @@ if command -v java >/dev/null 2>&1 && java -version 2>&1 | grep -q '"21\.'; then
 fi
 check "Java 21 available" "$java21"
 
-if [[ -x ./rclone/rclone ]]; then
+if [[ -x "$ROOT/rclone/rclone" ]]; then
   REMOTE_NAME="${SYNC_CONFIG[remote_base]%%:*}"
-  if ./rclone/rclone listremotes 2>/dev/null | grep -q "^${REMOTE_NAME}:$"; then
+  if "$ROOT/rclone/rclone" listremotes 2>/dev/null | grep -q "^${REMOTE_NAME}:$"; then
     check "rclone remote $REMOTE_NAME" 0
   else
     check "rclone remote $REMOTE_NAME" 1

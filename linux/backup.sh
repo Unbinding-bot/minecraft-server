@@ -14,7 +14,7 @@ SRC=$(server_path) || exit 1
 acquire_lock backup || exit 1
 trap 'log_event "backup script exited"; release_lock' EXIT
 
-RCLONE_DIR="./rclone"
+RCLONE_DIR="$ROOT/rclone"
 RCLONE_BIN="$RCLONE_DIR/rclone"
 REMOTE_BASE="${SYNC_CONFIG[remote_base]}"
 CURRENT_PATH="$REMOTE_BASE/current"
@@ -37,6 +37,7 @@ ensure_rclone() {
   curl -fsSL "https://downloads.rclone.org/rclone-current-linux-${RARCH}.zip" -o "$TMP"
   unzip -qo "$TMP" -d /tmp
   EXTRACTED=$(find /tmp -maxdepth 1 -type d -name "rclone-v*" | head -n1)
+  mkdir -p "$RCLONE_DIR"
   cp "$EXTRACTED/rclone" "$RCLONE_BIN"
   chmod +x "$RCLONE_BIN"
   rm -rf "$TMP" "$EXTRACTED"
@@ -44,10 +45,11 @@ ensure_rclone() {
 }
 
 test_rclone_config() {
-  if ! "$RCLONE_BIN" listremotes 2>/dev/null | grep -q "^gdrive:"; then
-    echo "rclone remote 'gdrive' not found."
-    echo "Run once: ./rclone/rclone config"
-    echo "Create a remote named exactly 'gdrive'."
+  local remote_name="${REMOTE_BASE%%:*}"
+  if ! "$RCLONE_BIN" listremotes 2>/dev/null | grep -q "^${remote_name}:"; then
+    echo "rclone remote '${remote_name}' not found."
+    echo "Run once: $RCLONE_BIN config"
+    echo "Create a remote named exactly '${remote_name}'."
     exit 1
   fi
 }
@@ -55,7 +57,7 @@ test_rclone_config() {
 remove_session_lock() {
   if ! pgrep -f "fabric-server-launch\.jar" >/dev/null 2>&1 && \
      ! pgrep -f "server-intermediary\.jar" >/dev/null 2>&1; then
-    rm -f server/world/session.lock world/session.lock 2>/dev/null || true
+    rm -f "$ROOT/server/world/session.lock" 2>/dev/null || true
   fi
 }
 

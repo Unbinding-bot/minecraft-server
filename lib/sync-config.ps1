@@ -1,6 +1,13 @@
-$configPath = Join-Path $PSScriptRoot "sync.conf"
+# This file lives in <ROOT>/lib/. ROOT is the live server folder that holds
+# server/, rclone/, playit/, cloudflared/, runtime/, logs/ and config/.
+$Root = Split-Path -Parent $PSScriptRoot
+if (-not (Test-Path $Root -PathType Container)) {
+    throw "Could not locate the server root folder (parent of lib/)."
+}
+
+$configPath = Join-Path $Root "config\sync.conf"
 if (-not (Test-Path $configPath -PathType Leaf)) {
-    throw "Shared config not found: $configPath"
+    throw "Shared config not found: $configPath`n  (expected config\sync.conf under $Root)"
 }
 
 $SyncConfig = @{}
@@ -90,16 +97,16 @@ function Get-ConfigBool([string]$Key, [bool]$Default) {
 }
 
 function Get-ServerPath {
-    $serverPath = Join-Path $PSScriptRoot "server"
+    $serverPath = Join-Path $Root "server"
     if (-not (Test-Path $serverPath -PathType Container)) {
-        throw "Required server folder is missing: $serverPath"
+        throw "Required server folder is missing: $serverPath`n  (expected server\ under $Root - run the launcher to set it up)"
     }
     return $serverPath
 }
 
 $ScriptLockPath = $null
 function Write-ScriptLog([string]$Message) {
-    $logDir = Join-Path $PSScriptRoot "logs"
+    $logDir = Join-Path $Root "logs"
     New-Item -ItemType Directory -Path $logDir -Force | Out-Null
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
     Add-Content -LiteralPath (Join-Path $logDir "mc-server.log") -Value $line -Encoding UTF8

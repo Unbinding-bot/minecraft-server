@@ -3,7 +3,8 @@ set -e
 cd "$(dirname "$0")"
 
 echo "[kill] Stopping any running Minecraft Java processes..."
-ROOT=$(pwd -P)
+SCRIPT_DIR=$(pwd -P)
+ROOT="$(readlink -f "$SCRIPT_DIR/..")"
 SERVER_DIR="$ROOT/server"
 
 process_matches_server() {
@@ -13,9 +14,9 @@ process_matches_server() {
   cwd=$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)
   case "$kind" in
     mc) [[ "$cwd" == "$SERVER_DIR" && "$command" == *fabric-server-launch.jar* ]] ;;
-    backup) [[ "$cwd" == "$ROOT" && "$command" == *backup.sh*loop* ]] ;;
-    playit) [[ "$cwd" == "$ROOT" && "$command" == *playit* && "$command" == *playit.toml* ]] ;;
-    cloudflared) [[ "$cwd" == "$ROOT" && "$command" == *cloudflared/cloudflared* && "$command" == *tunnel* ]] ;;
+    backup) [[ "$cwd" == "$SCRIPT_DIR" && "$command" == *backup.sh*loop* ]] ;;
+    playit) [[ "$command" == *"$ROOT/playit/playit.toml"* ]] ;;
+    cloudflared) [[ "$command" == *"$ROOT/cloudflared/cloudflared"* && "$command" == *tunnel* ]] ;;
   esac
 }
 
@@ -72,7 +73,7 @@ stop_server_processes cloudflared 'cloudflared/.+tunnel'
 if mc_process_running; then
   echo "[kill] WARNING: server process still running — keeping session.lock."
 else
-  rm -f "server/world/session.lock"
+  rm -f "$ROOT/server/world/session.lock"
   rm -f /tmp/playit_mc.sock
   rm -f /tmp/mc-server.in
 fi

@@ -1,8 +1,8 @@
-Set-Location $PSScriptRoot
 $ErrorActionPreference = "Stop"
-. (Join-Path $PSScriptRoot "sync-config.ps1")
+. (Join-Path $PSScriptRoot "sync-config.ps1")   # defines $Root
+Set-Location $Root
 
-$RcloneDir   = Join-Path $PSScriptRoot "rclone"
+$RcloneDir   = Join-Path $Root "rclone"
 $RcloneExe   = Join-Path $RcloneDir "rclone.exe"
 $RemoteBase  = $SyncConfig["remote_base"]
 $CurrentPath = "$RemoteBase/current"
@@ -20,9 +20,10 @@ function Ensure-Rclone {
 }
 
 function Test-RcloneConfig {
+    $remoteName = ($RemoteBase -split ':')[0]
     & $RcloneExe listremotes 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0 -or ((& $RcloneExe listremotes) -notmatch "^gdrive:")) {
-        Write-Host "rclone remote 'gdrive' not found. Run: .\rclone\rclone.exe config" -ForegroundColor Red
+    if ($LASTEXITCODE -ne 0 -or ((& $RcloneExe listremotes) -notmatch "^$remoteName:")) {
+        Write-Host "rclone remote '$remoteName' not found. Run: .\rclone\rclone.exe config" -ForegroundColor Red
         exit 1
     }
 }
@@ -98,7 +99,8 @@ if ($action -eq "pull") {
     if ($javaRunning) {
         Write-Host "Server is running – it is safer to stop it before pulling." -ForegroundColor Yellow
         $a = Read-Host "[1] Stop server & continue  [2] Cancel"
-        if ($a -eq "1" -and (Test-Path ".\kill_server.bat")) { & .\kill_server.bat; Start-Sleep 2 }
+        $killBat = Join-Path $Root "windows\kill_server.bat"
+        if ($a -eq "1" -and (Test-Path $killBat)) { & $killBat; Start-Sleep 2 }
         else { Write-Host "Cancelled."; exit 0 }
     }
     $confirm = Read-Host "Apply this download? [y/N]"

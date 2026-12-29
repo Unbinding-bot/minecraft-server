@@ -4,12 +4,12 @@ param(
     [string]$Mode
 )
 
-Set-Location $PSScriptRoot
 $ErrorActionPreference = "Stop"
-. (Join-Path $PSScriptRoot "sync-config.ps1")
+. (Join-Path $PSScriptRoot "sync-config.ps1")   # defines $Root
+Set-Location $Root
 
 # ========== Portable rclone ==========
-$RcloneDir   = Join-Path $PSScriptRoot "rclone"
+$RcloneDir   = Join-Path $Root "rclone"
 $RcloneExe   = Join-Path $RcloneDir "rclone.exe"
 $RemoteBase  = $SyncConfig["remote_base"]
 $CurrentPath = "$RemoteBase/current"
@@ -48,13 +48,13 @@ function Test-RcloneConfig {
         Write-Host "rclone is not configured yet!" -ForegroundColor Red
         Write-Host "Run this once:" -ForegroundColor Yellow
         Write-Host "  .\rclone\rclone.exe config" -ForegroundColor Cyan
-        Write-Host "Create a remote named exactly 'gdrive' (Google Drive)." -ForegroundColor Yellow
+        Write-Host "Create a remote named exactly '$($RemoteBase -split ':')[0]' (Google Drive)." -ForegroundColor Yellow
         Write-Host ""
         exit 1
     }
     $remotes = & $RcloneExe listremotes
-    if ($remotes -notmatch "^gdrive:") {
-        Write-Host "No remote named 'gdrive' found. Please create one with: .\rclone\rclone.exe config" -ForegroundColor Red
+    if ($remotes -notmatch "^$($RemoteBase -split ':')[0]:") {
+        Write-Host "No remote named '$($RemoteBase -split ':')[0]' found. Please create one with: .\rclone\rclone.exe config" -ForegroundColor Red
         exit 1
     }
 }

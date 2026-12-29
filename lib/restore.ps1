@@ -1,8 +1,15 @@
-Set-Location $PSScriptRoot
-$ErrorActionPreference = "Stop"
-. (Join-Path $PSScriptRoot "sync-config.ps1")
+param(
+    # Backup to use: menu index, 'current', or a checkpoint name (e.g. 2026-01-01_12-00).
+    [string]$Backup,
+    # Action: 'diffs' | 'restore' | 'cancel'. Omit for interactive menus.
+    [string]$Action
+)
 
-$RcloneDir   = Join-Path $PSScriptRoot "rclone"
+$ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "sync-config.ps1")   # defines $Root
+Set-Location $Root
+
+$RcloneDir   = Join-Path $Root "rclone"
 $RcloneExe   = Join-Path $RcloneDir "rclone.exe"
 $RemoteBase  = $SyncConfig["remote_base"]
 $CurrentPath = "$RemoteBase/current"
@@ -26,8 +33,9 @@ function Test-RcloneConfig {
     $remotes = & $RcloneExe listremotes 2>$null
     $remoteExit = $LASTEXITCODE
     $ErrorActionPreference = $prevEap
-    if ($remoteExit -ne 0 -or -not ($remotes -match "^gdrive:")) {
-        Write-Host "rclone remote 'gdrive' not found. Run: .\rclone\rclone.exe config" -ForegroundColor Red
+    $remoteName = ($RemoteBase -split ':')[0]
+    if ($remoteExit -ne 0 -or -not ($remotes -match "^$remoteName:")) {
+        Write-Host "rclone remote '$remoteName' not found. Run: .\rclone\rclone.exe config" -ForegroundColor Red
         exit 1
     }
 }
@@ -147,33 +155,64 @@ if ($backups.Count -eq 0) {
     exit 1
 }
 
+# Backup selection: -Backup when given, otherwise interactive.
+# -Backup = menu index, 'current', or a checkpoint name (e.g. 2026-01-01_12-00).
+function Resolve-Selection([string]$Spec, $Backups) {
+    foreach ($b in $Backups) {
+        if ("$($b.Index)" -eq $Spec -or $b.Label -eq $Spec -or $b.Label -eq "checkpoint $Spec") {
+            return $b
+        }
+    }
+    return $null
+}
+
 Write-Host ""
 foreach ($b in $backups) {
     Write-Host (" [{0}] {1}" -f $b.Index, $b.Label)
 }
-Write-Host " [Q] $($SyncConfig['restore.choice.quit'])"
-Write-Host ""
 
-$sel = Read-Host $SyncConfig["restore.prompt.backup"]
-if ($sel -eq "Q" -or $sel -eq "q") { exit 0 }
-$backupNumber = 0
-if (-not [int]::TryParse($sel, [ref]$backupNumber)) {
-    Write-Host "Invalid selection." -ForegroundColor Red
-    exit 1
-}
-$chosen = $backups | Where-Object { $_.Index -eq $backupNumber }
-if (-not $chosen) {
-    Write-Host "Invalid selection." -ForegroundColor Red
-    exit 1
+$chosen = $null
+if ($Backup) {
+    $chosen = Resolve-Selection $Backup $backups
+    if (-not $chosen) {
+        Write-Host "Backup '$Backup' not found among available backups." -ForegroundColor Red
+        exit 1
+    }
+    Write-Host "Selected (from argument): $Backup"
+} else {
+    Write-Host " [Q] $($SyncConfig['restore.choice.quit'])"
+    Write-Host ""
+    $sel = Read-Host $SyncConfig["restore.prompt.backup"]
+    if ($sel -eq "Q" -or $sel -eq "q") { exit 0 }
+    $chosen = Resolve-Selection $sel $backups
+    if (-not $chosen) {
+        Write-Host "Invalid selection." -ForegroundColor Red
+        exit 1
+    }
 }
 
 Write-Host ""
 Write-Host "Selected: $($chosen.Label)" -ForegroundColor Green
-Write-Host "What do you want to do?"
-Write-Host " [1] $($SyncConfig['restore.choice.diffs'])"
-Write-Host " [2] $($SyncConfig['restore.choice.restore'])"
-Write-Host " [3] $($SyncConfig['restore.choice.cancel'])"
-$action = Read-Host $SyncConfig["restore.prompt.action"]
+# Action: -Action when given, otherwise interactive.
+# -Action = diffs | restore | cancel
+if ($Action) {
+    switch ($Action.ToLower()) {
+        'diffs'   { $action = '1' }
+        'diff'    { $action = '1' }
+        'restore' { $action = '2' }
+        'cancel'  { $action = '3' }
+        default {
+            Write-Host "Invalid action '$Action'. Use: diffs | restore | cancel" -ForegroundColor Red
+            exit 1
+        }
+    }
+} else {
+    Write-Host "What do you want to do?"
+    Write-Host " [1] $($SyncConfig['restore.choice.diffs'])"
+    Write-Host " [2] $($SyncConfig['restore.choice.restore'])"
+    Write-Host " [3] $($SyncConfig['restore.choice.cancel'])"
+    $action = Read-Host $SyncConfig["restore.prompt.action"]
+}
 
 if ($action -eq "1") {
     Show-Diffs -RemotePath $chosen.Path -Label $chosen.Label
@@ -188,16 +227,23 @@ elseif ($action -eq "2") {
     Write-Host ""
     Write-Host "About to RESTORE from '$($chosen.Label)'" -ForegroundColor Yellow
     Write-Host "Only different/missing files will be downloaded." -ForegroundColor Yellow
-    Write-Host "Continuing in 5 seconds... (Ctrl+C to cancel)" -ForegroundColor DarkYellow
-    Start-Sleep -Seconds 5
+    if (-not $Backup) {
+        Write-Host "Continuing in 5 seconds... (Ctrl+C to cancel)" -ForegroundColor DarkYellow
+        Start-Sleep -Seconds 5
+    }
 
     $javaRunning = Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.CommandLine -like '*fabric-server-launch.jar*' -or $_.CommandLine -like '*server-intermediary.jar*' }
     if ($javaRunning) {
+        if ($Backup) {
+            Write-Host "Server is running - refusing to restore from a scheduled/non-interactive run. Stop the server first." -ForegroundColor Red
+            exit 1
+        }
         Write-Host "Server is running! Stop it first?" -ForegroundColor Red
         $a = Read-Host "[1] Yes, stop it  [2] Cancel restore"
-        if ($a -eq "1" -and (Test-Path ".\kill_server.bat")) {
-            & .\kill_server.bat
+        $killBat = Join-Path $Root "windows\kill_server.bat"
+        if ($a -eq "1" -and (Test-Path $killBat)) {
+            & $killBat
             Start-Sleep 2
         } else {
             Write-Host "Cancelled." -ForegroundColor Yellow

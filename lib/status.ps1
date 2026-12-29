@@ -1,5 +1,5 @@
-Set-Location $PSScriptRoot
-. (Join-Path $PSScriptRoot "sync-config.ps1")
+. (Join-Path $PSScriptRoot "sync-config.ps1")   # defines $Root
+Set-Location $Root
 $src = Get-ServerPath
 
 Write-Host "=================================================="
@@ -19,7 +19,7 @@ if (Test-Path $world) {
     $sizeGb = if ($size) { $size / 1GB } else { 0 }
     Write-Host ("World size: {0:N2} GB" -f $sizeGb)
 }
-$drive = (Get-PSDrive -Name ([IO.Path]::GetPathRoot($PSScriptRoot).TrimEnd(":\")) -ErrorAction SilentlyContinue)
+$drive = (Get-PSDrive -Name ([IO.Path]::GetPathRoot($Root).TrimEnd(":\")) -ErrorAction SilentlyContinue)
 if ($drive) { Write-Host ("Available disk: {0:N2} GB" -f ($drive.Free / 1GB)) }
-$log = Join-Path $PSScriptRoot "logs\mc-server.log"
+$log = Join-Path $Root "logs\mc-server.log"
 if (Test-Path $log) { Write-Host "Last log event:"; Get-Content $log -Tail 5 }

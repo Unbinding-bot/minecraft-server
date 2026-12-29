@@ -7,7 +7,7 @@ SRC=$(server_path) || exit 1
 acquire_lock autosync || exit 1
 trap 'log_event "autosync script exited"; release_lock' EXIT
 
-RCLONE_DIR="./rclone"
+RCLONE_DIR="$ROOT/rclone"
 RCLONE_BIN="$RCLONE_DIR/rclone"
 REMOTE_BASE="${SYNC_CONFIG[remote_base]}"
 CURRENT_PATH="$REMOTE_BASE/current"
@@ -26,14 +26,16 @@ ensure_rclone() {
   curl -fsSL "https://downloads.rclone.org/rclone-current-linux-${RARCH}.zip" -o "$TMP"
   unzip -qo "$TMP" -d /tmp
   EXTRACTED=$(find /tmp -maxdepth 1 -type d -name "rclone-v*" | head -n1)
+  mkdir -p "$RCLONE_DIR"
   cp "$EXTRACTED/rclone" "$RCLONE_BIN"
   chmod +x "$RCLONE_BIN"
   rm -rf "$TMP" "$EXTRACTED"
 }
 
 test_rclone_config() {
-  if ! "$RCLONE_BIN" listremotes 2>/dev/null | grep -q "^gdrive:"; then
-    echo "rclone remote 'gdrive' not found. Run: ./rclone/rclone config"
+  local remote_name="${REMOTE_BASE%%:*}"
+  if ! "$RCLONE_BIN" listremotes 2>/dev/null | grep -q "^${remote_name}:"; then
+    echo "rclone remote '${remote_name}' not found. Run: $RCLONE_BIN config"
     exit 1
   fi
 }
