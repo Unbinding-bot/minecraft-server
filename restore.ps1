@@ -52,6 +52,12 @@ function Show-Diffs([string]$RemotePath, [string]$Label) {
         return
     }
 
+    if ($checkExit -eq 0) {
+        Write-Host "No differences found - local matches this backup." -ForegroundColor Green
+        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+        return
+    }
+
     if (-not (Test-Path $tmp)) {
         Write-Host "Could not generate diff list." -ForegroundColor Red
         return
@@ -173,7 +179,9 @@ if ($action -eq "1") {
     Show-Diffs -RemotePath $chosen.Path -Label $chosen.Label
     Write-Host ""
     Read-Host "Press Enter to return..."
-    # simple re-run
+    # Re-run the menu in a fresh run. Our lock must go first or the re-run
+    # rejects itself as "another restore operation already running".
+    Release-ScriptLock
     & $PSCommandPath
 }
 elseif ($action -eq "2") {

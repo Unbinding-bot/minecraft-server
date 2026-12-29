@@ -254,6 +254,164 @@ Test-Step "No scripts silently fallback to the repository root" {
     }
 }
 
+Test-Step "Second-pass fixes: diff view, remote name, jar names, RAM validation" {
+    $restorePs = Get-Content (Join-Path $PSScriptRoot "restore.ps1") -Raw
+    if ($restorePs -match "--one-way") {
+        throw "restore.ps1 still uses --one-way (Drive-only files would be hidden)"
+    }
+
+    $syncPs = Get-Content (Join-Path $PSScriptRoot "sync.ps1") -Raw
+    if ($syncPs -notmatch "TryParse") {
+        throw "sync.ps1 does not validate checkpoint selection input"
+    }
+
+    $preflightPs = Get-Content (Join-Path $PSScriptRoot "preflight.ps1") -Raw
+    if ($preflightPs -notmatch 'remote_base') {
+        throw "preflight.ps1 does not derive the remote name from sync.conf"
+    }
+    if ($preflightPs -match '\^gdrive:') {
+        throw "preflight.ps1 still hardcodes the 'gdrive:' remote name"
+    }
+
+    $statusPs = Get-Content (Join-Path $PSScriptRoot "status.ps1") -Raw
+    if ($statusPs -notmatch "server-intermediary" -or $statusPs -notmatch "javaw") {
+        throw "status.ps1 does not cover intermediary launches or javaw.exe"
+    }
+    if ($statusPs -match "\*fabric-server-launch\.jar\*") {
+        throw "status.ps1 matches the launcher jar globally instead of this folder's path"
+    }
+
+    $startBat = Get-Content (Join-Path $PSScriptRoot "start.bat") -Raw
+    if ($startBat -notmatch 'findstr /r "\^\[0-9\]\[0-9\]\*\$"') {
+        throw "start.bat does not validate the typed RAM value"
+    }
+
+    $killBat = Get-Content (Join-Path $PSScriptRoot "kill_server.bat") -Raw
+    if ($killBat -notmatch "keeping session.lock") {
+        throw "kill_server.bat deletes session.lock without checking the server is dead"
+    }
+
+    $restoreSh = Get-Content (Join-Path $PSScriptRoot "restore.sh") -Raw
+    if ($restoreSh -notmatch "show_diffs .* \|\| true") {
+        throw "restore.sh does not survive a failed diff view"
+    }
+
+    $autosyncSh = Get-Content (Join-Path $PSScriptRoot "autosync.sh") -Raw
+    if ($autosyncSh -notmatch "LC_ALL=C sort -nr") {
+        throw "autosync.sh timestamp sort is locale-dependent"
+    }
+
+    $scheduleSh = Get-Content (Join-Path $PSScriptRoot "schedule.sh") -Raw
+    if ($scheduleSh -notmatch '\\"\$ROOT/backup.sh\\"') {
+        throw "schedule.sh cron line does not quote the install path"
+    }
+    if ($scheduleSh -match 'grep -v "\$ROOT') {
+        throw "schedule.sh removal uses regex matching on an unescaped path"
+    }
+}
+
+Test-Step "Restore diff view treats rclone exit 1 as differences" {
+    $tempRoot = Join-Path $env:TEMP ("mc-restore-diffs-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path (Join-Path $tempRoot "rclone"), (Join-Path $tempRoot "server\world") -Force | Out-Null
+    try {
+        Copy-Item (Join-Path $PSScriptRoot "restore.ps1"), (Join-Path $PSScriptRoot "sync-config.ps1"), (Join-Path $PSScriptRoot "sync.conf") $tempRoot -Force
+
+        # Stub rclone.exe: honors RCLONE_STUB_EXIT, writes a combined diff file on check.
+        $stubSrc = @"
+using System;
+using System.IO;
+public static class RcloneStub {
+    public static int Main(string[] args) {
+        int exit = 0;
+        var env = Environment.GetEnvironmentVariable("RCLONE_STUB_EXIT");
+        if (!string.IsNullOrEmpty(env)) { int.TryParse(env, out exit); }
+        if (args.Length > 0 && args[0] == "listremotes") { Console.Out.WriteLine("gdrive:"); return 0; }
+        if (args.Length > 0 && args[0] == "lsf") { Console.Out.WriteLine("2026-01-01_12-00/"); return 0; }
+        for (int i = 0; i < args.Length - 1; i++) {
+            if (args[i] == "--combined") {
+                File.WriteAllText(args[i + 1], "* world/level.dat" + Environment.NewLine + "- oldsave.dat" + Environment.NewLine);
+            }
+        }
+        return exit;
+    }
+}
+"@
+        $stubExe = Join-Path $tempRoot "rclone\rclone.exe"
+        Add-Type -TypeDefinition $stubSrc -OutputAssembly $stubExe -OutputType ConsoleApplication
+        if (-not (Test-Path $stubExe)) { throw "stub rclone.exe failed to compile" }
+
+        # Drive restore.ps1 with: select backup 1, choose diff view, press Enter
+        $inFile = Join-Path $tempRoot "input.txt"
+        [IO.File]::WriteAllText($inFile, "1`r`n1`r`n")
+        $outFile = Join-Path $tempRoot "out.txt"
+        $errFile = Join-Path $tempRoot "err.txt"
+
+        $env:RCLONE_STUB_EXIT = "1"  # differences found - must render the diff view
+        $null = Start-Process -FilePath "powershell.exe" -ArgumentList @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $tempRoot "restore.ps1")
+        ) -Wait -PassThru -WindowStyle Hidden -RedirectStandardInput $inFile -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+
+        $output = (Get-Content $outFile -Raw) + (Get-Content $errFile -Raw)
+        if ($output -notmatch "Files that DIFFER") {
+            throw "diff view not shown on exit 1 (differences); output was: $($output.Substring(0, [Math]::Min(400, $output.Length)))"
+        }
+        if ($output -notmatch "Only on Drive") {
+            throw "Drive-only files not listed in diff view"
+        }
+        if ($output -match "Could not compare") {
+            throw "exit 1 (differences) was misreported as an rclone error"
+        }
+    }
+    finally {
+        Remove-Item Env:RCLONE_STUB_EXIT -ErrorAction SilentlyContinue
+        Remove-Item $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Test-Step "Restore diff view surfaces real rclone errors" {
+    $tempRoot = Join-Path $env:TEMP ("mc-restore-err-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path (Join-Path $tempRoot "rclone"), (Join-Path $tempRoot "server\world") -Force | Out-Null
+    try {
+        Copy-Item (Join-Path $PSScriptRoot "restore.ps1"), (Join-Path $PSScriptRoot "sync-config.ps1"), (Join-Path $PSScriptRoot "sync.conf") $tempRoot -Force
+        $stubSrc = @"
+using System;
+using System.IO;
+public static class RcloneStub2 {
+    public static int Main(string[] args) {
+        int exit = 3;
+        var env = Environment.GetEnvironmentVariable("RCLONE_STUB_EXIT");
+        if (!string.IsNullOrEmpty(env)) { int.TryParse(env, out exit); }
+        if (args.Length > 0 && args[0] == "listremotes") { Console.Out.WriteLine("gdrive:"); return 0; }
+        if (args.Length > 0 && args[0] == "lsf") { Console.Out.WriteLine("2026-01-01_12-00/"); return 0; }
+        return exit;
+    }
+}
+"@
+        $stubExe = Join-Path $tempRoot "rclone\rclone.exe"
+        Add-Type -TypeDefinition $stubSrc -OutputAssembly $stubExe -OutputType ConsoleApplication
+
+        $inFile = Join-Path $tempRoot "input.txt"
+        [IO.File]::WriteAllText($inFile, "1`r`n1`r`n")
+        $outFile = Join-Path $tempRoot "out.txt"
+        $errFile = Join-Path $tempRoot "err.txt"
+
+        $env:RCLONE_STUB_EXIT = "3"  # real rclone error - must say so, not render an empty diff
+        $null = Start-Process -FilePath "powershell.exe" -ArgumentList @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $tempRoot "restore.ps1")
+        ) -Wait -PassThru -WindowStyle Hidden -RedirectStandardInput $inFile -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+
+        $output = (Get-Content $outFile -Raw) + (Get-Content $errFile -Raw)
+        if ($output -notmatch "Could not compare") {
+            throw "rclone exit 3 was not reported as a comparison failure"
+        }
+        Remove-Item Env:RCLONE_STUB_EXIT -ErrorAction SilentlyContinue
+    }
+    finally {
+        Remove-Item Env:RCLONE_STUB_EXIT -ErrorAction SilentlyContinue
+        Remove-Item $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Write-Host ""
 Write-Host "Windows test summary: $passCount passed, $failCount failed." -ForegroundColor Cyan
 "[{0}] Windows test summary: {1} passed, {2} failed." -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $passCount, $failCount |
