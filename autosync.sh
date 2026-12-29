@@ -1,30 +1,16 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 cd "$(dirname "$0")"
+
+source ./sync-config.sh
+SRC=$(server_path) || exit 1
+acquire_lock autosync || exit 1
+trap 'log_event "autosync script exited"; release_lock' EXIT
 
 RCLONE_DIR="./rclone"
 RCLONE_BIN="$RCLONE_DIR/rclone"
-REMOTE_BASE="gdrive:mc-server"
+REMOTE_BASE="${SYNC_CONFIG[remote_base]}"
 CURRENT_PATH="$REMOTE_BASE/current"
-
-EXCLUDES=(
-  --exclude "logs/**"
-  --exclude "crash-reports/**"
-  --exclude "cache/**"
-  --exclude "libraries/**"
-  --exclude ".fabric/**"
-  --exclude "squaremap/web/tiles/**"
-  --exclude "*.zip"
-  --exclude ".tmp_sync/**"
-  --exclude "_prev_backup*/**"
-  --exclude "runtime/**"
-  --exclude "playit/**"
-  --exclude "cloudflared/**"
-  --exclude "rclone/**"
-  --exclude "gdrive.env"
-  --exclude ".git/**"
-  --exclude "session.lock"
-)
 
 ensure_rclone() {
   if [[ -x "$RCLONE_BIN" ]]; then return; fi
@@ -52,10 +38,6 @@ test_rclone_config() {
   fi
 }
 
-server_path() {
-  if [[ -d "./server" ]]; then echo "./server"; else echo "."; fi
-}
-
 # Get newest mod time as unix timestamp
 newest_local() {
   local SRC
@@ -67,9 +49,12 @@ newest_local() {
 }
 
 newest_remote() {
-  # Use lsjson and pick the max ModTime
-  "$RCLONE_BIN" lsjson "$CURRENT_PATH" --files-only -R --max-depth 4 2>/dev/null | \
-    python3 -c '
+  local json
+  json=$("$RCLONE_BIN" lsjson "$CURRENT_PATH" --files-only -R --max-depth 4) || {
+    echo "Failed to read remote file timestamps from $CURRENT_PATH." >&2
+    return 1
+  }
+  python3 -c '
 import sys, json
 from datetime import datetime
 data = json.load(sys.stdin)
@@ -81,9 +66,10 @@ else:
         try:
             t = datetime.fromisoformat(f["ModTime"].replace("Z", "+00:00")).timestamp()
             times.append(t)
-        except: pass
+        except (KeyError, TypeError, ValueError):
+            continue
     print(max(times) if times else 0)
-' 2>/dev/null || echo 0
+' <<< "$json"
 }
 
 ensure_rclone
@@ -128,12 +114,11 @@ else
   exit 0
 fi
 
-echo "Continuing in 5 seconds... (Ctrl+C to cancel)"
-sleep 5
-
 SRC=$(server_path)
 
 if [[ "$ACTION" == "pull" ]]; then
+  echo "Previewing non-destructive download; destination-only files will be kept..."
+  "$RCLONE_BIN" copy "$CURRENT_PATH" "$SRC" "${EXCLUDES[@]}" --dry-run -P --stats-one-line
   if pgrep -f "fabric-server-launch\.jar" >/dev/null 2>&1 || pgrep -f "server-intermediary\.jar" >/dev/null 2>&1; then
     echo "Server is running – stop it first?"
     read -r -p "[1] Stop server & continue  [2] Cancel: " A
@@ -144,11 +129,17 @@ if [[ "$ACTION" == "pull" ]]; then
       echo "Cancelled."; exit 0
     fi
   fi
-  echo "Pulling differences from current/ ..."
-  "$RCLONE_BIN" sync "$CURRENT_PATH" "$SRC" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
+  read -r -p "Apply this download? [y/N]: " CONFIRM
+  [[ "$CONFIRM" =~ ^[Yy]$ ]] || { echo "Cancelled."; exit 0; }
+  echo "Downloading missing or changed files from current/ ..."
+  "$RCLONE_BIN" copy "$CURRENT_PATH" "$SRC" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
 else
-  echo "Pushing differences to current/ ..."
-  "$RCLONE_BIN" sync "$SRC" "$CURRENT_PATH" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
+  echo "Previewing non-destructive upload; Drive-only files will be kept..."
+  "$RCLONE_BIN" copy "$SRC" "$CURRENT_PATH" "${EXCLUDES[@]}" --dry-run -P --stats-one-line
+  read -r -p "Apply this upload? [y/N]: " CONFIRM
+  [[ "$CONFIRM" =~ ^[Yy]$ ]] || { echo "Cancelled."; exit 0; }
+  echo "Uploading missing or changed files to current/ ..."
+  "$RCLONE_BIN" copy "$SRC" "$CURRENT_PATH" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
 fi
 
 echo "Auto-sync finished successfully."

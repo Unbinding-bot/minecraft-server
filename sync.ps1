@@ -2,31 +2,13 @@ param([string]$Choice)
 
 Set-Location $PSScriptRoot
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "sync-config.ps1")
 
 $RcloneDir   = Join-Path $PSScriptRoot "rclone"
 $RcloneExe   = Join-Path $RcloneDir "rclone.exe"
-$RemoteBase  = "gdrive:mc-server"
+$RemoteBase  = $SyncConfig["remote_base"]
 $CurrentPath = "$RemoteBase/current"
 $CheckDir    = "$RemoteBase/checkpoints"
-
-$Excludes = @(
-    "--exclude", "logs/**",
-    "--exclude", "crash-reports/**",
-    "--exclude", "cache/**",
-    "--exclude", "libraries/**",
-    "--exclude", ".fabric/**",
-    "--exclude", "squaremap/web/tiles/**",
-    "--exclude", "*.zip",
-    "--exclude", ".tmp_sync/**",
-    "--exclude", "_prev_backup*/**",
-    "--exclude", "runtime/**",
-    "--exclude", "playit/**",
-    "--exclude", "cloudflared/**",
-    "--exclude", "rclone/**",
-    "--exclude", "gdrive.env",
-    "--exclude", ".git/**",
-    "--exclude", "session.lock"
-)
 
 function Ensure-Rclone {
     if (Test-Path $RcloneExe) { return }
@@ -56,22 +38,17 @@ function Confirm-5s([string]$Message) {
     Start-Sleep -Seconds 5
 }
 
-function Get-ServerPath {
-    if (Test-Path ".\server") { return ".\server" }
-    return "."
-}
-
 function Invoke-SelectiveSync([string]$ServerPath) {
     Write-Host ""
-    Write-Host " [1] Download selected files"
-    Write-Host " [2] Upload selected files"
-    $direction = Read-Host "Select direction"
+    Write-Host " [1] $($SyncConfig['sync.choice.download_selected'])"
+    Write-Host " [2] $($SyncConfig['sync.choice.upload_selected'])"
+    $direction = Read-Host $SyncConfig["sync.prompt.direction"]
 
     if ($direction -eq "1") {
         Write-Host ""
-        Write-Host " [1] current (latest live state)"
-        Write-Host " [2] Choose a checkpoint"
-        $sourceChoice = Read-Host "Select source"
+        Write-Host " [1] $($SyncConfig['sync.source.current'])"
+        Write-Host " [2] $($SyncConfig['sync.source.checkpoint'])"
+        $sourceChoice = Read-Host $SyncConfig["sync.prompt.source"]
         if ($sourceChoice -eq "2") {
             $checkpoints = @(& $RcloneExe lsf $CheckDir --dirs-only 2>$null | Sort-Object -Descending)
             if ($LASTEXITCODE -ne 0 -or $checkpoints.Count -eq 0) {
@@ -120,30 +97,67 @@ function Invoke-SelectiveSync([string]$ServerPath) {
     }
 
     $selected = @{}
-    $pageSize = 25
-    $page = 0
+    $prefix = ""
     while ($true) {
-        $first = $page * $pageSize
-        $last = [Math]::Min($first + $pageSize, $files.Count)
+        $childTypes = @{}
+        foreach ($file in $files) {
+            if (-not $file.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+            $remainder = $file.Substring($prefix.Length)
+            $slash = $remainder.IndexOf("/")
+            if ($slash -ge 0) {
+                $childTypes[$remainder.Substring(0, $slash)] = "dir"
+            }
+            elseif ($remainder.Length -gt 0) {
+                $childTypes[$remainder] = "file"
+            }
+        }
+        $children = @($childTypes.Keys | Sort-Object)
+        $location = if ($prefix) { $prefix.TrimEnd("/") } else { "/" }
         Write-Host ""
-        Write-Host ("Files in {0} (page {1}, {2} total; {3} selected)" -f $label, ($page + 1), $files.Count, $selected.Count)
-        for ($i = $first; $i -lt $last; $i++) {
+        Write-Host ("{0}: {1} ({2} files selected)" -f $label, $location, $selected.Count)
+        for ($i = 0; $i -lt $children.Count; $i++) {
+            $child = [string]$children[$i]
             $number = $i + 1
-            $mark = if ($selected.ContainsKey($number)) { "x" } else { " " }
-            Write-Host (" [{0}] {1} {2}" -f $mark, $number, $files[$i])
+            if ($childTypes[$child] -eq "dir") {
+                $childPath = "$prefix$child/"
+                $descendants = @($files | Where-Object { $_.StartsWith($childPath, [System.StringComparison]::OrdinalIgnoreCase) })
+                $selectedCount = @($descendants | Where-Object { $selected.ContainsKey($_) }).Count
+                if ($selectedCount -eq 0) { $mark = " " }
+                elseif ($selectedCount -eq $descendants.Count) { $mark = "x" }
+                else { $mark = "-" }
+                Write-Host (" [{0}] {1} {2}/" -f $mark, $number, $child)
+            }
+            else {
+                $filePath = "$prefix$child"
+                $mark = if ($selected.ContainsKey($filePath)) { "x" } else { " " }
+                Write-Host (" [{0}] {1} {2}" -f $mark, $number, $child)
+            }
         }
 
-        $command = (Read-Host "Toggle numbers/ranges (1,3-5), n=next, p=prev, a=all, c=clear, s=copy, q=cancel").Trim().ToLowerInvariant()
-        if ($command -eq "n") {
-            if ($last -lt $files.Count) { $page++ } else { Write-Host "Already on the last page." }
+        $command = (Read-Host $SyncConfig["sync.prompt.browser"]).Trim().ToLowerInvariant()
+        if ($command -eq "..") {
+            if ($prefix) {
+                $prefix = $prefix.TrimEnd("/")
+                $prefix = $prefix.Substring(0, $prefix.LastIndexOf("/") + 1)
+            }
+            else { Write-Host "Already at the root." }
             continue
         }
-        if ($command -eq "p") {
-            if ($page -gt 0) { $page-- } else { Write-Host "Already on the first page." }
+        if ($command -match '^o\s+(\d+)$') {
+            $folderNumber = [int]$Matches[1]
+            if ($folderNumber -lt 1 -or $folderNumber -gt $children.Count) {
+                Write-Host "Invalid folder number." -ForegroundColor Red
+            }
+            elseif ($childTypes[[string]$children[$folderNumber - 1]] -ne "dir") {
+                Write-Host "That entry is a file, not a folder."
+            }
+            else {
+                $prefix += [string]$children[$folderNumber - 1] + "/"
+            }
             continue
         }
         if ($command -eq "a") {
-            for ($i = 1; $i -le $files.Count; $i++) { $selected[$i] = $true }
+            foreach ($file in $files) { $selected[$file] = $true }
             continue
         }
         if ($command -eq "c") {
@@ -164,19 +178,34 @@ function Invoke-SelectiveSync([string]$ServerPath) {
 
         $invalid = $false
         foreach ($token in $command.Split(",")) {
-            if ($token -notmatch '^(\d+)(?:-(\d+))?$') {
+            if ($token.Trim() -notmatch '^(\d+)(?:-(\d+))?$') {
                 $invalid = $true
                 break
             }
             $start = [int]$Matches[1]
             $end = if ($Matches[2]) { [int]$Matches[2] } else { $start }
-            if ($start -lt 1 -or $end -lt $start -or $end -gt $files.Count) {
+            if ($start -lt 1 -or $end -lt $start -or $end -gt $children.Count) {
                 $invalid = $true
                 break
             }
-            for ($i = $start; $i -le $end; $i++) {
-                if ($selected.ContainsKey($i)) { $selected.Remove($i) }
-                else { $selected[$i] = $true }
+            for ($i = $start - 1; $i -lt $end; $i++) {
+                $child = [string]$children[$i]
+                if ($childTypes[$child] -eq "dir") {
+                    $childPath = "$prefix$child/"
+                    $descendants = @($files | Where-Object { $_.StartsWith($childPath, [System.StringComparison]::OrdinalIgnoreCase) })
+                    $selectedCount = @($descendants | Where-Object { $selected.ContainsKey($_) }).Count
+                    if ($selectedCount -eq $descendants.Count) {
+                        foreach ($file in $descendants) { $null = $selected.Remove($file) }
+                    }
+                    else {
+                        foreach ($file in $descendants) { $selected[$file] = $true }
+                    }
+                }
+                else {
+                    $filePath = "$prefix$child"
+                    if ($selected.ContainsKey($filePath)) { $null = $selected.Remove($filePath) }
+                    else { $selected[$filePath] = $true }
+                }
             }
         }
         if ($invalid) { Write-Host "Invalid number or range." -ForegroundColor Red }
@@ -205,9 +234,7 @@ function Invoke-SelectiveSync([string]$ServerPath) {
 
     $filesFrom = Join-Path $env:TEMP "mc-sync-files-$([guid]::NewGuid().ToString('N')).txt"
     try {
-        $selectedFiles = for ($i = 0; $i -lt $files.Count; $i++) {
-            if ($selected.ContainsKey($i + 1)) { $files[$i] }
-        }
+        $selectedFiles = @($files | Where-Object { $selected.ContainsKey($_) })
         [System.IO.File]::WriteAllLines($filesFrom, [string[]]$selectedFiles, [System.Text.UTF8Encoding]::new($false))
         if ($direction -eq "2") {
             Confirm-5s "Copying $($selected.Count) selected file(s) from the local server to Drive."
@@ -222,6 +249,7 @@ function Invoke-SelectiveSync([string]$ServerPath) {
         }
         else {
             Write-Host "Copy failed with exit code $LASTEXITCODE." -ForegroundColor Red
+            exit $LASTEXITCODE
         }
     }
     finally {
@@ -233,19 +261,20 @@ function Invoke-SelectiveSync([string]$ServerPath) {
 if (-not $Choice) {
     Clear-Host
     Write-Host "==================================================" -ForegroundColor Cyan
-    Write-Host "     MC-SERVER SYNC (rclone)" -ForegroundColor Cyan
+    Write-Host "     $($SyncConfig['sync.title'])" -ForegroundColor Cyan
     Write-Host "=================================================="
-    Write-Host " [1] Download  (update local from Drive)"
-    Write-Host " [2] Upload    (push local to Drive)"
-    Write-Host " [3] Select files to copy"
+    Write-Host " [1] $($SyncConfig['sync.choice.download'])"
+    Write-Host " [2] $($SyncConfig['sync.choice.upload'])"
+    Write-Host " [3] $($SyncConfig['sync.choice.select'])"
     Write-Host "=================================================="
-    $Choice = Read-Host "Select an option (1, 2, or 3)"
+    $Choice = Read-Host $SyncConfig["sync.prompt.choice"]
 }
 
+$src = Get-ServerPath
+Acquire-ScriptLock "sync"
+trap { Release-ScriptLock }
 Ensure-Rclone
 Test-RcloneConfig
-
-$src = Get-ServerPath
 
 if ($Choice -eq "3") {
     Invoke-SelectiveSync $src
@@ -254,10 +283,14 @@ elseif ($Choice -eq "1") {
     # ----- DOWNLOAD -----
     Write-Host ""
     Write-Host "What do you want to download?" -ForegroundColor Cyan
-    Write-Host " [1] current (latest live state)"
-    Write-Host " [2] Choose a checkpoint"
+    Write-Host " [1] $($SyncConfig['sync.source.current'])"
+    Write-Host " [2] $($SyncConfig['sync.source.checkpoint'])"
 
-    $sub = Read-Host "Choice"
+    $sub = Read-Host $SyncConfig["sync.prompt.source"]
+    if ($sub -ne "1" -and $sub -ne "2") {
+    Write-Host "Invalid source choice." -ForegroundColor Red
+    exit 1
+    }
     if ($sub -eq "2") {
         Write-Host ""
         Write-Host "Fetching checkpoint list..." -ForegroundColor DarkGray
@@ -310,11 +343,22 @@ elseif ($Choice -eq "1") {
         Write-Host "SUCCESS! Local server updated from $label." -ForegroundColor Green
     } else {
         Write-Host "Finished with exit code $LASTEXITCODE" -ForegroundColor Red
+        exit $LASTEXITCODE
     }
 }
 elseif ($Choice -eq "2") {
     # ----- UPLOAD -----
     Confirm-5s "About to UPLOAD local server → current/ on Drive.`nOnly different/missing files will be transferred."
+    Write-Host "Previewing upload/deletion plan..." -ForegroundColor Cyan
+    & $RcloneExe sync $src $CurrentPath @Excludes --dry-run --create-empty-src-dirs -P --stats-one-line
+    if ($LASTEXITCODE -ne 0) {
+        exit $LASTEXITCODE
+    }
+    $apply = Read-Host "Apply this upload and remove the Drive-only files shown above? [y/N]"
+    if ($apply -notmatch '^[Yy]$') {
+        Write-Host "Cancelled." -ForegroundColor Yellow
+        exit 0
+    }
 
     # Remove stale lock if server is not running
     $javaRunning = Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue |
@@ -331,6 +375,7 @@ elseif ($Choice -eq "2") {
         Write-Host "SUCCESS! current/ updated on Drive." -ForegroundColor Green
     } else {
         Write-Host "Finished with exit code $LASTEXITCODE" -ForegroundColor Red
+        exit $LASTEXITCODE
     }
 }
 else {

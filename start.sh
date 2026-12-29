@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 # Optional quick autosync on start
 if [[ -x ./autosync.sh ]]; then
   echo "[Start] Running quick auto-sync check..."
-  ./autosync.sh || true
+  ./autosync.sh
   echo ""
 fi
 
@@ -94,12 +94,12 @@ fi
 
 echo "Starting MC Server with ${RAM}GB RAM (Ctrl+C or 'stop' will save & sync cleanly)..."
 
-FIFO="/tmp/mc_in_$$"
+FIFO="/tmp/mc-server.in"
 rm -f "$FIFO"
 mkfifo "$FIFO"
 exec 3<>"$FIFO"
 
-(cd server && "$( [[ "$JAVA_BIN" == ./* ]] && echo "../$JAVA_BIN" || echo "$JAVA_BIN" )" \
+(cd server && exec "$( [[ "$JAVA_BIN" == ./* ]] && echo "../$JAVA_BIN" || echo "$JAVA_BIN" )" \
   -Xms${RAM}G -Xmx${RAM}G \
   -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 \
   -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC \

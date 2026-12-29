@@ -1,29 +1,11 @@
 Set-Location $PSScriptRoot
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "sync-config.ps1")
 
 $RcloneDir   = Join-Path $PSScriptRoot "rclone"
 $RcloneExe   = Join-Path $RcloneDir "rclone.exe"
-$RemoteBase  = "gdrive:mc-server"
+$RemoteBase  = $SyncConfig["remote_base"]
 $CurrentPath = "$RemoteBase/current"
-
-$Excludes = @(
-    "--exclude", "logs/**",
-    "--exclude", "crash-reports/**",
-    "--exclude", "cache/**",
-    "--exclude", "libraries/**",
-    "--exclude", ".fabric/**",
-    "--exclude", "squaremap/web/tiles/**",
-    "--exclude", "*.zip",
-    "--exclude", ".tmp_sync/**",
-    "--exclude", "_prev_backup*/**",
-    "--exclude", "runtime/**",
-    "--exclude", "playit/**",
-    "--exclude", "cloudflared/**",
-    "--exclude", "rclone/**",
-    "--exclude", "gdrive.env",
-    "--exclude", ".git/**",
-    "--exclude", "session.lock"
-)
 
 function Ensure-Rclone {
     if (Test-Path $RcloneExe) { return }
@@ -45,17 +27,15 @@ function Test-RcloneConfig {
     }
 }
 
-function Get-ServerPath {
-    if (Test-Path ".\server") { return ".\server" }
-    return "."
-}
-
 function Get-NewestModTime([string]$Path, [bool]$IsRemote) {
     if ($IsRemote) {
-        # Get the most recent ModTime from remote
-        $json = & $RcloneExe lsjson $Path --files-only -R --max-depth 5 2>$null | ConvertFrom-Json -ErrorAction SilentlyContinue
+        $jsonText = & $RcloneExe lsjson $Path --files-only -R --max-depth 5
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to read remote file timestamps from $Path (rclone exit code $LASTEXITCODE)."
+        }
+        $json = $jsonText | ConvertFrom-Json -ErrorAction Stop
         if (-not $json) { return $null }
-        $times = $json | ForEach-Object { [datetime]$_.ModTime } | Sort-Object -Descending
+        $times = $json | ForEach-Object { [datetime]::Parse($_.ModTime).ToUniversalTime() } | Sort-Object -Descending
         return $times | Select-Object -First 1
     }
     else {
@@ -67,10 +47,11 @@ function Get-NewestModTime([string]$Path, [bool]$IsRemote) {
 }
 
 # ========== Main ==========
+$src = Get-ServerPath
+Acquire-ScriptLock "autosync"
+trap { Release-ScriptLock }
 Ensure-Rclone
 Test-RcloneConfig
-
-$src = Get-ServerPath
 
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host "     MC-SERVER AUTO-SYNC" -ForegroundColor Cyan
@@ -107,10 +88,11 @@ else {
     exit 0
 }
 
-Write-Host "Continuing in 5 seconds... (Ctrl+C to cancel)" -ForegroundColor DarkYellow
-Start-Sleep -Seconds 5
-
 if ($action -eq "pull") {
+    Write-Host "Previewing non-destructive download; destination-only files will be kept..." -ForegroundColor Cyan
+    & $RcloneExe copy $CurrentPath $src @Excludes --dry-run -P --stats-one-line
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
     $javaRunning = Get-CimInstance Win32_Process -Filter "Name='java.exe'" -ErrorAction SilentlyContinue |
         Where-Object { $_.CommandLine -like '*fabric-server-launch.jar*' -or $_.CommandLine -like '*server-intermediary.jar*' }
     if ($javaRunning) {
@@ -119,16 +101,24 @@ if ($action -eq "pull") {
         if ($a -eq "1" -and (Test-Path ".\kill_server.bat")) { & .\kill_server.bat; Start-Sleep 2 }
         else { Write-Host "Cancelled."; exit 0 }
     }
-    Write-Host "Pulling differences from current/ ..." -ForegroundColor Cyan
-    & $RcloneExe sync $CurrentPath $src @Excludes --create-empty-src-dirs -P --stats-one-line
+    $confirm = Read-Host "Apply this download? [y/N]"
+    if ($confirm -notmatch '^[Yy]$') { Write-Host "Cancelled."; exit 0 }
+    Write-Host "Downloading missing or changed files from current/ ..." -ForegroundColor Cyan
+    & $RcloneExe copy $CurrentPath $src @Excludes --create-empty-src-dirs -P --stats-one-line
 }
 else {
-    Write-Host "Pushing differences to current/ ..." -ForegroundColor Cyan
-    & $RcloneExe sync $src $CurrentPath @Excludes --create-empty-src-dirs -P --stats-one-line
+    Write-Host "Previewing non-destructive upload; Drive-only files will be kept..." -ForegroundColor Cyan
+    & $RcloneExe copy $src $CurrentPath @Excludes --dry-run -P --stats-one-line
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $confirm = Read-Host "Apply this upload? [y/N]"
+    if ($confirm -notmatch '^[Yy]$') { Write-Host "Cancelled."; exit 0 }
+    Write-Host "Uploading missing or changed files to current/ ..." -ForegroundColor Cyan
+    & $RcloneExe copy $src $CurrentPath @Excludes --create-empty-src-dirs -P --stats-one-line
 }
 
 if ($LASTEXITCODE -eq 0) {
     Write-Host "Auto-sync finished successfully." -ForegroundColor Green
 } else {
     Write-Host "Finished with code $LASTEXITCODE" -ForegroundColor Red
+    exit $LASTEXITCODE
 }

@@ -1,30 +1,12 @@
 Set-Location $PSScriptRoot
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "sync-config.ps1")
 
 $RcloneDir   = Join-Path $PSScriptRoot "rclone"
 $RcloneExe   = Join-Path $RcloneDir "rclone.exe"
-$RemoteBase  = "gdrive:mc-server"
+$RemoteBase  = $SyncConfig["remote_base"]
 $CurrentPath = "$RemoteBase/current"
 $CheckDir    = "$RemoteBase/checkpoints"
-
-$Excludes = @(
-    "--exclude", "logs/**",
-    "--exclude", "crash-reports/**",
-    "--exclude", "cache/**",
-    "--exclude", "libraries/**",
-    "--exclude", ".fabric/**",
-    "--exclude", "squaremap/web/tiles/**",
-    "--exclude", "*.zip",
-    "--exclude", ".tmp_sync/**",
-    "--exclude", "_prev_backup*/**",
-    "--exclude", "runtime/**",
-    "--exclude", "playit/**",
-    "--exclude", "cloudflared/**",
-    "--exclude", "rclone/**",
-    "--exclude", "gdrive.env",
-    "--exclude", ".git/**",
-    "--exclude", "session.lock"
-)
 
 function Ensure-Rclone {
     if (Test-Path $RcloneExe) { return }
@@ -46,11 +28,6 @@ function Test-RcloneConfig {
     }
 }
 
-function Get-ServerPath {
-    if (Test-Path ".\server") { return ".\server" }
-    return "."
-}
-
 function Show-Diffs([string]$RemotePath, [string]$Label) {
     $src = Get-ServerPath
     Write-Host ""
@@ -60,6 +37,11 @@ function Show-Diffs([string]$RemotePath, [string]$Label) {
     # Use rclone check with combined output
     $tmp = Join-Path $env:TEMP "rclone_check_$([guid]::NewGuid().ToString('N')).txt"
     & $RcloneExe check $src $RemotePath @Excludes --combined $tmp --one-way 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+        Write-Host "Could not compare local files with this backup." -ForegroundColor Red
+        return
+    }
 
     if (-not (Test-Path $tmp)) {
         Write-Host "Could not generate diff list." -ForegroundColor Red
@@ -112,12 +94,15 @@ function Show-Diffs([string]$RemotePath, [string]$Label) {
 }
 
 # ========== Main ==========
+$src = Get-ServerPath
+Acquire-ScriptLock "restore"
+trap { Release-ScriptLock }
 Ensure-Rclone
 Test-RcloneConfig
 
 Clear-Host
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host "     MC-SERVER RESTORE" -ForegroundColor Cyan
+Write-Host "     $($SyncConfig['restore.title'])" -ForegroundColor Cyan
 Write-Host "=================================================="
 Write-Host "Fetching available backups..." -ForegroundColor DarkGray
 
@@ -151,13 +136,17 @@ Write-Host ""
 foreach ($b in $backups) {
     Write-Host (" [{0}] {1}" -f $b.Index, $b.Label)
 }
-Write-Host " [Q] Quit"
+Write-Host " [Q] $($SyncConfig['restore.choice.quit'])"
 Write-Host ""
 
-$sel = Read-Host "Select a backup"
+$sel = Read-Host $SyncConfig["restore.prompt.backup"]
 if ($sel -eq "Q" -or $sel -eq "q") { exit 0 }
-
-$chosen = $backups | Where-Object { $_.Index -eq [int]$sel }
+$backupNumber = 0
+if (-not [int]::TryParse($sel, [ref]$backupNumber)) {
+    Write-Host "Invalid selection." -ForegroundColor Red
+    exit 1
+}
+$chosen = $backups | Where-Object { $_.Index -eq $backupNumber }
 if (-not $chosen) {
     Write-Host "Invalid selection." -ForegroundColor Red
     exit 1
@@ -166,10 +155,10 @@ if (-not $chosen) {
 Write-Host ""
 Write-Host "Selected: $($chosen.Label)" -ForegroundColor Green
 Write-Host "What do you want to do?"
-Write-Host " [1] Show detailed file differences + timestamps"
-Write-Host " [2] Restore it (only downloads what is different)"
-Write-Host " [3] Back / Cancel"
-$action = Read-Host "Choice"
+Write-Host " [1] $($SyncConfig['restore.choice.diffs'])"
+Write-Host " [2] $($SyncConfig['restore.choice.restore'])"
+Write-Host " [3] $($SyncConfig['restore.choice.cancel'])"
+$action = Read-Host $SyncConfig["restore.prompt.action"]
 
 if ($action -eq "1") {
     Show-Diffs -RemotePath $chosen.Path -Label $chosen.Label
@@ -206,6 +195,7 @@ elseif ($action -eq "2") {
         Write-Host "SUCCESS! Restored from $($chosen.Label)" -ForegroundColor Green
     } else {
         Write-Host "Finished with code $LASTEXITCODE" -ForegroundColor Red
+        exit $LASTEXITCODE
     }
 }
 else {

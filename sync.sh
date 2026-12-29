@@ -2,30 +2,16 @@
 set -e
 cd "$(dirname "$0")"
 
+source ./sync-config.sh
+SRC=$(server_path) || exit 1
+acquire_lock sync || exit 1
+trap 'log_event "sync script exited"; release_lock' EXIT
+
 RCLONE_DIR="./rclone"
 RCLONE_BIN="$RCLONE_DIR/rclone"
-REMOTE_BASE="gdrive:mc-server"
+REMOTE_BASE="${SYNC_CONFIG[remote_base]}"
 CURRENT_PATH="$REMOTE_BASE/current"
 CHECK_DIR="$REMOTE_BASE/checkpoints"
-
-EXCLUDES=(
-  --exclude "logs/**"
-  --exclude "crash-reports/**"
-  --exclude "cache/**"
-  --exclude "libraries/**"
-  --exclude ".fabric/**"
-  --exclude "squaremap/web/tiles/**"
-  --exclude "*.zip"
-  --exclude ".tmp_sync/**"
-  --exclude "_prev_backup*/**"
-  --exclude "runtime/**"
-  --exclude "playit/**"
-  --exclude "cloudflared/**"
-  --exclude "rclone/**"
-  --exclude "gdrive.env"
-  --exclude ".git/**"
-  --exclude "session.lock"
-)
 
 ensure_rclone() {
   if [[ -x "$RCLONE_BIN" ]]; then return; fi
@@ -53,10 +39,6 @@ test_rclone_config() {
   fi
 }
 
-server_path() {
-  if [[ -d "./server" ]]; then echo "./server"; else echo "."; fi
-}
-
 confirm_5s() {
   echo ""
   echo "$1"
@@ -65,21 +47,22 @@ confirm_5s() {
 }
 
 selective_sync() {
-  local direction source label file_list total page page_count first last command token start end i number
-  local invalid files_from selected_count status answer
-  local -a FILES TOKENS CHECKPOINTS
+  local direction source label file_list command token start end i number path prefix rest child item
+  local invalid files_from selected_count status answer selected_here total_here
+  local -a FILES TOKENS CHECKPOINTS CHILDREN
+  local -A CHILD_TYPE=()
   declare -A SELECTED=()
 
   echo ""
-  echo " [1] Download selected files"
-  echo " [2] Upload selected files"
-  read -r -p "Select direction: " direction
+  echo " [1] ${SYNC_CONFIG[sync.choice.download_selected]}"
+  echo " [2] ${SYNC_CONFIG[sync.choice.upload_selected]}"
+  read -r -p "${SYNC_CONFIG[sync.prompt.direction]} " direction
 
   if [[ "$direction" == "1" ]]; then
     echo ""
-    echo " [1] current (latest live state)"
-    echo " [2] Choose a checkpoint"
-    read -r -p "Select source: " source
+    echo " [1] ${SYNC_CONFIG[sync.source.current]}"
+    echo " [2] ${SYNC_CONFIG[sync.source.checkpoint]}"
+    read -r -p "${SYNC_CONFIG[sync.prompt.source]} " source
     if [[ "$source" == "2" ]]; then
       mapfile -t CHECKPOINTS < <("$RCLONE_BIN" lsf "$CHECK_DIR" --dirs-only 2>/dev/null | sort -r)
       if (( ${#CHECKPOINTS[@]} == 0 )); then
@@ -125,35 +108,66 @@ selective_sync() {
     return 1
   fi
   mapfile -t FILES <<< "$file_list"
-  total=${#FILES[@]}
-  page=0
-  page_count=25
+  prefix=""
 
   while true; do
-    first=$((page * page_count))
-    last=$((first + page_count))
-    (( last > total )) && last=$total
-    echo ""
-    printf 'Files in %s (page %d, %d total; %d selected)\n' "$label" "$((page + 1))" "$total" "${#SELECTED[@]}"
-    for ((i=first; i<last; i++)); do
-      number=$((i + 1))
-      if [[ -n "${SELECTED[$number]:-}" ]]; then
-        printf ' [x] %d %s\n' "$number" "${FILES[$i]}"
-      else
-        printf ' [ ] %d %s\n' "$number" "${FILES[$i]}"
+    CHILD_TYPE=()
+    CHILDREN=()
+    for path in "${FILES[@]}"; do
+      [[ "$path" == "$prefix"* ]] || continue
+      rest="${path#"$prefix"}"
+      if [[ "$rest" == */* ]]; then
+        child="${rest%%/*}"
+        CHILD_TYPE[$child]="dir"
+      elif [[ -n "$rest" ]]; then
+        CHILD_TYPE[$rest]="file"
       fi
     done
-    read -r -p "Toggle numbers/ranges (1,3-5), n=next, p=prev, a=all, c=clear, s=copy, q=cancel: " command
+    mapfile -t CHILDREN < <(printf '%s\n' "${!CHILD_TYPE[@]}" | sort)
+    if [[ -z "$prefix" ]]; then item="/"; else item="${prefix%/}"; fi
+    echo ""
+    printf '%s: %s (%d files selected)\n' "$label" "$item" "${#SELECTED[@]}"
+    for ((i=0; i<${#CHILDREN[@]}; i++)); do
+      child="${CHILDREN[$i]}"
+      number=$((i + 1))
+      if [[ "${CHILD_TYPE[$child]}" == "dir" ]]; then
+        path="$prefix$child/"
+        selected_here=0
+        total_here=0
+        for item in "${FILES[@]}"; do
+          [[ "$item" == "$path"* ]] || continue
+          total_here=$((total_here + 1))
+          [[ -n "${SELECTED[$item]:-}" ]] && selected_here=$((selected_here + 1))
+        done
+        if (( selected_here == 0 )); then
+          printf ' [ ] %d %s/\n' "$number" "$child"
+        elif (( selected_here == total_here )); then
+          printf ' [x] %d %s/\n' "$number" "$child"
+        else
+          printf ' [-] %d %s/\n' "$number" "$child"
+        fi
+      else
+        path="$prefix$child"
+        if [[ -n "${SELECTED[$path]:-}" ]]; then
+          printf ' [x] %d %s\n' "$number" "$child"
+        else
+          printf ' [ ] %d %s\n' "$number" "$child"
+        fi
+      fi
+    done
+    read -r -p "${SYNC_CONFIG[sync.prompt.browser]} " command
 
     case "${command,,}" in
-      n)
-        if (( last < total )); then page=$((page + 1)); else echo "Already on the last page."; fi
-        ;;
-      p)
-        if (( page > 0 )); then page=$((page - 1)); else echo "Already on the first page."; fi
+      \.\.)
+        if [[ -n "$prefix" ]]; then
+          prefix="${prefix%/}"
+          if [[ "$prefix" == */* ]]; then prefix="${prefix%/*}/"; else prefix=""; fi
+        else
+          echo "Already at the root."
+        fi
         ;;
       a)
-        for ((i=1; i<=total; i++)); do SELECTED[$i]=1; done
+        for path in "${FILES[@]}"; do SELECTED[$path]=1; done
         ;;
       c)
         SELECTED=()
@@ -169,19 +183,60 @@ selective_sync() {
         echo "Cancelled."
         return 0
         ;;
+      o\ *)
+        number="${command#o }"
+        number="${number// /}"
+        if [[ ! "$number" =~ ^[0-9]+$ ]]; then
+          echo "Use: o <folder number>"
+          continue
+        fi
+        number=$((10#$number))
+        if (( number < 1 || number > ${#CHILDREN[@]} )); then
+          echo "Invalid folder number."
+          continue
+        fi
+        child="${CHILDREN[$((number - 1))]}"
+        if [[ "${CHILD_TYPE[$child]}" != "dir" ]]; then
+          echo "That entry is a file, not a folder."
+        else
+          prefix="$prefix$child/"
+        fi
+        ;;
       *)
         IFS=',' read -r -a TOKENS <<< "$command"
         invalid=0
         for token in "${TOKENS[@]}"; do
           if [[ "$token" =~ ^([0-9]+)(-([0-9]+))?$ ]]; then
             start=$((10#${BASH_REMATCH[1]}))
-            end=$((10#${BASH_REMATCH[3]:-${BASH_REMATCH[1]}}))
-            if (( start < 1 || end < start || end > total )); then
+            if [[ -n "${BASH_REMATCH[3]}" ]]; then
+              end=$((10#${BASH_REMATCH[3]}))
+            else
+              end=$start
+            fi
+            if (( start < 1 || end < start || end > ${#CHILDREN[@]} )); then
               invalid=1
               break
             fi
-            for ((i=start; i<=end; i++)); do
-              if [[ -n "${SELECTED[$i]:-}" ]]; then unset 'SELECTED[$i]'; else SELECTED[$i]=1; fi
+            for ((i=start-1; i<end; i++)); do
+              child="${CHILDREN[$i]}"
+              if [[ "${CHILD_TYPE[$child]}" == "dir" ]]; then
+                path="$prefix$child/"
+                selected_here=0
+                total_here=0
+                for item in "${FILES[@]}"; do
+                  [[ "$item" == "$path"* ]] || continue
+                  total_here=$((total_here + 1))
+                  [[ -n "${SELECTED[$item]:-}" ]] && selected_here=$((selected_here + 1))
+                done
+                if (( selected_here == total_here )); then
+                  for item in "${FILES[@]}"; do [[ "$item" == "$path"* ]] && unset 'SELECTED[$item]'; done
+                else
+                  for item in "${FILES[@]}"; do [[ "$item" == "$path"* ]] && SELECTED[$item]=1; done
+                fi
+              else
+                path="$prefix$child"
+                if [[ -n "${SELECTED[$path]:-}" ]]; then unset 'SELECTED[$path]'; else SELECTED[$path]=1; fi
+              fi
             done
           else
             invalid=1
@@ -210,10 +265,7 @@ selective_sync() {
   fi
 
   files_from=$(mktemp)
-  for ((i=0; i<total; i++)); do
-    number=$((i + 1))
-    if [[ -n "${SELECTED[$number]:-}" ]]; then printf '%s\n' "${FILES[$i]}" >> "$files_from"; fi
-  done
+  for path in "${FILES[@]}"; do [[ -n "${SELECTED[$path]:-}" ]] && printf '%s\n' "$path" >> "$files_from"; done
   selected_count=${#SELECTED[@]}
   if [[ "$direction" == "2" ]]; then
     confirm_5s "Copying $selected_count selected file(s) from the local server to Drive."
@@ -238,13 +290,13 @@ selective_sync() {
 # ========== Menu ==========
 clear
 echo "=================================================="
-echo "     MC-SERVER SYNC (rclone)"
+echo "     ${SYNC_CONFIG[sync.title]}"
 echo "=================================================="
-echo " [1] Download  (update local from Drive)"
-echo " [2] Upload    (push local to Drive)"
-echo " [3] Select files to copy"
+echo " [1] ${SYNC_CONFIG[sync.choice.download]}"
+echo " [2] ${SYNC_CONFIG[sync.choice.upload]}"
+echo " [3] ${SYNC_CONFIG[sync.choice.select]}"
 echo "=================================================="
-read -r -p "Select an option (1, 2, or 3): " CHOICE
+read -r -p "${SYNC_CONFIG[sync.prompt.choice]} " CHOICE
 
 ensure_rclone
 test_rclone_config
@@ -255,9 +307,13 @@ if [[ "$CHOICE" == "3" ]]; then
 elif [[ "$CHOICE" == "1" ]]; then
   echo ""
   echo "What do you want to download?"
-  echo " [1] current (latest live state)"
-  echo " [2] Choose a checkpoint"
-  read -r -p "Choice: " SUB
+  echo " [1] ${SYNC_CONFIG[sync.source.current]}"
+  echo " [2] ${SYNC_CONFIG[sync.source.checkpoint]}"
+  read -r -p "${SYNC_CONFIG[sync.prompt.source]} " SUB
+  if [[ "$SUB" != "1" && "$SUB" != "2" ]]; then
+    echo "Invalid source choice."
+    exit 1
+  fi
 
   if [[ "$SUB" == "2" ]]; then
     echo ""
@@ -276,7 +332,7 @@ elif [[ "$CHOICE" == "1" ]]; then
       ((i += 1))
     done
     read -r -p "Select checkpoint number: " PICK
-    if [[ -z "${MAP[$PICK]}" ]]; then
+    if [[ ! "$PICK" =~ ^[0-9]+$ ]] || [[ -z "${MAP[$PICK]:-}" ]]; then
       echo "Invalid selection."
       exit 1
     fi
@@ -315,6 +371,13 @@ Only different/missing files will be transferred."
     rm -f server/world/session.lock world/session.lock 2>/dev/null || true
   fi
 
+  echo "Previewing upload/deletion plan..."
+  "$RCLONE_BIN" sync "$SRC" "$CURRENT_PATH" "${EXCLUDES[@]}" --dry-run --create-empty-src-dirs -P --stats-one-line
+  read -r -p "Apply this upload and remove Drive-only files shown above? [y/N]: " APPLY
+  if [[ ! "$APPLY" =~ ^[Yy]$ ]]; then
+    echo "Cancelled."
+    exit 0
+  fi
   echo "Uploading (only differences)..."
   "$RCLONE_BIN" sync "$SRC" "$CURRENT_PATH" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
   echo "SUCCESS! current/ updated on Drive."

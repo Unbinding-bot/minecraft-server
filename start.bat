@@ -1,4 +1,5 @@
 @echo off
+setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 title MC Server (Fabric 1.21.1) - rclone
 
@@ -88,36 +89,35 @@ del /f /q "%TEMP%\run_hidden.vbs" >nul 2>nul
 
 if not exist "%~dp0server\fabric-server-launch.jar" (
     echo ERROR: fabric-server-launch.jar not found in "%~dp0server\"!
-    taskkill /im playit.exe /f >nul 2>nul
-    taskkill /im cloudflared.exe /f >nul 2>nul
-    rmdir /s /q "%LOCALAPPDATA%\playit_gg" 2>nul
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$root = [IO.Path]::GetFullPath('%~dp0'); $playit = Join-Path $root 'playit\playit.exe'; $cloudflared = Join-Path $root 'cloudflared\cloudflared.exe'; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and (($_.ExecutablePath -eq $playit) -or ($_.ExecutablePath -eq $cloudflared)) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
     pause
     exit /b 1
 )
 
 echo Starting MC Server with %RAM%GB RAM (rclone checkpoints every 10 min)...
 pushd "%~dp0server"
-call "%JAVA_CMD%" -Xms%RAM%G -Xmx%RAM%G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 -jar fabric-server-launch.jar nogui
+call "%JAVA_CMD%" -Xms%RAM%G -Xmx%RAM%G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 -jar "%~dp0server\fabric-server-launch.jar" nogui
 set "MC_EXIT=%ERRORLEVEL%"
 if "%MC_EXIT%"=="123" set "MC_EXIT=0"
 popd
 
 :: Cleanup
-taskkill /im playit.exe /f >nul 2>nul
-taskkill /im cloudflared.exe /f >nul 2>nul
-powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*backup.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$root = [IO.Path]::GetFullPath('%~dp0'); $playit = Join-Path $root 'playit\playit.exe'; $cloudflared = Join-Path $root 'cloudflared\cloudflared.exe'; $backup = Join-Path $root 'backup.ps1'; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and (($_.ExecutablePath -eq $playit) -or ($_.ExecutablePath -eq $cloudflared) -or ($_.CommandLine -like ('*' + $backup + '*'))) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }"
 timeout /t 1 /nobreak >nul
 del /f /q "%TEMP%\playit_mc.sock" >nul 2>nul
 
 if exist "%~dp0server\world\session.lock" del /f /q "%~dp0server\world\session.lock" >nul 2>nul
 
 echo Server stopped!
+set "SCRIPT_EXIT=%MC_EXIT%"
 if "%MC_EXIT%"=="0" (
     if exist "%~dp0backup.ps1" (
         echo Uploading final state to current/ on Drive...
         powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0backup.ps1" -Mode "final"
+        if errorlevel 1 set "SCRIPT_EXIT=!ERRORLEVEL!"
     )
 ) else (
     echo Server exited with code %MC_EXIT% -- skipping final sync.
 )
 pause
+exit /b !SCRIPT_EXIT!

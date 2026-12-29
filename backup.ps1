@@ -6,32 +6,14 @@ param(
 
 Set-Location $PSScriptRoot
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "sync-config.ps1")
 
 # ========== Portable rclone ==========
 $RcloneDir   = Join-Path $PSScriptRoot "rclone"
 $RcloneExe   = Join-Path $RcloneDir "rclone.exe"
-$RemoteBase  = "gdrive:mc-server"          # change if you named the remote differently
+$RemoteBase  = $SyncConfig["remote_base"]
 $CurrentPath = "$RemoteBase/current"
 $CheckDir    = "$RemoteBase/checkpoints"
-
-$Excludes = @(
-    "--exclude", "logs/**",
-    "--exclude", "crash-reports/**",
-    "--exclude", "cache/**",
-    "--exclude", "libraries/**",
-    "--exclude", ".fabric/**",
-    "--exclude", "squaremap/web/tiles/**",
-    "--exclude", "*.zip",
-    "--exclude", ".tmp_sync/**",
-    "--exclude", "_prev_backup*/**",
-    "--exclude", "runtime/**",
-    "--exclude", "playit/**",
-    "--exclude", "cloudflared/**",
-    "--exclude", "rclone/**",
-    "--exclude", "gdrive.env",
-    "--exclude", ".git/**",
-    "--exclude", "session.lock"
-)
 
 function Ensure-Rclone {
     if (Test-Path $RcloneExe) { return }
@@ -74,11 +56,6 @@ function Test-RcloneConfig {
     }
 }
 
-function Get-ServerPath {
-    if (Test-Path ".\server") { return ".\server" }
-    return "."
-}
-
 function Remove-SessionLock {
     $locks = @("server\world\session.lock", "world\session.lock")
     foreach ($l in $locks) {
@@ -109,13 +86,20 @@ function Create-Checkpoint {
     Write-Host "[Checkpoint] Creating $ts ..." -ForegroundColor Cyan
     & $RcloneExe sync $src $dest @Excludes --create-empty-src-dirs -P --stats-one-line
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "[Checkpoint] rclone returned error $LASTEXITCODE" -ForegroundColor Red
-        return
+        throw "[Checkpoint] rclone returned error $LASTEXITCODE"
     }
+    & $RcloneExe check $src $dest @Excludes --one-way --download 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw "[Checkpoint] Verification failed for $dest."
+    }
+    Write-ScriptLog "checkpoint created and verified: $ts"
 
     # Prune – keep only the newest 3
     Write-Host "[Checkpoint] Pruning old checkpoints (keeping 3)..." -ForegroundColor DarkGray
     $list = & $RcloneExe lsf "$CheckDir" --dirs-only 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        throw "[Checkpoint] Could not list checkpoints for pruning (rclone exit code $LASTEXITCODE)."
+    }
     if ($list) {
         $sorted = $list | Sort-Object -Descending
         $toDelete = $sorted | Select-Object -Skip 3
@@ -123,6 +107,9 @@ function Create-Checkpoint {
             $d = $d.TrimEnd("/")
             Write-Host "  Deleting old checkpoint: $d" -ForegroundColor DarkGray
             & $RcloneExe purge "$CheckDir/$d" --quiet 2>$null
+            if ($LASTEXITCODE -ne 0) {
+                throw "[Checkpoint] Failed to delete old checkpoint $d (rclone exit code $LASTEXITCODE)."
+            }
         }
     }
     Write-Host "[Checkpoint] Done → $dest" -ForegroundColor Green
@@ -143,12 +130,20 @@ function Sync-Current {
     & $RcloneExe sync $src $CurrentPath @Excludes --create-empty-src-dirs -P --stats-one-line
     if ($LASTEXITCODE -eq 0) {
         Write-Host "[Final] current/ is now up to date." -ForegroundColor Green
+        & $RcloneExe check $src $CurrentPath @Excludes --one-way --download 2>$null
+        if ($LASTEXITCODE -ne 0) {
+            throw "[Final] Verification failed for current/."
+        }
+        Write-ScriptLog "current sync completed and verified"
     } else {
-        Write-Host "[Final] rclone finished with code $LASTEXITCODE" -ForegroundColor Red
+        throw "[Final] rclone finished with code $LASTEXITCODE"
     }
 }
 
 # ========== Main ==========
+$src = Get-ServerPath
+Acquire-ScriptLock "backup"
+trap { Release-ScriptLock }
 if ($Mode -eq "loop") {
     Write-Host "[Backup] Background checkpoint loop started (every 10 min, keep last 3)." -ForegroundColor DarkCyan
     while ($true) {

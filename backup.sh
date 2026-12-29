@@ -9,30 +9,16 @@ if [[ "$MODE" != "loop" && "$MODE" != "final" && "$MODE" != "checkpoint" ]]; the
   exit 1
 fi
 
+source ./sync-config.sh
+SRC=$(server_path) || exit 1
+acquire_lock backup || exit 1
+trap 'log_event "backup script exited"; release_lock' EXIT
+
 RCLONE_DIR="./rclone"
 RCLONE_BIN="$RCLONE_DIR/rclone"
-REMOTE_BASE="gdrive:mc-server"
+REMOTE_BASE="${SYNC_CONFIG[remote_base]}"
 CURRENT_PATH="$REMOTE_BASE/current"
 CHECK_DIR="$REMOTE_BASE/checkpoints"
-
-EXCLUDES=(
-  --exclude "logs/**"
-  --exclude "crash-reports/**"
-  --exclude "cache/**"
-  --exclude "libraries/**"
-  --exclude ".fabric/**"
-  --exclude "squaremap/web/tiles/**"
-  --exclude "*.zip"
-  --exclude ".tmp_sync/**"
-  --exclude "_prev_backup*/**"
-  --exclude "runtime/**"
-  --exclude "playit/**"
-  --exclude "cloudflared/**"
-  --exclude "rclone/**"
-  --exclude "gdrive.env"
-  --exclude ".git/**"
-  --exclude "session.lock"
-)
 
 ensure_rclone() {
   if [[ -x "$RCLONE_BIN" ]]; then return; fi
@@ -63,10 +49,6 @@ test_rclone_config() {
   fi
 }
 
-server_path() {
-  if [[ -d "./server" ]]; then echo "./server"; else echo "."; fi
-}
-
 remove_session_lock() {
   if ! pgrep -f "fabric-server-launch\.jar" >/dev/null 2>&1 && \
      ! pgrep -f "server-intermediary\.jar" >/dev/null 2>&1; then
@@ -89,7 +71,16 @@ create_checkpoint() {
   DEST="$CHECK_DIR/$TS"
 
   echo "[Checkpoint] Creating $TS ..."
-  "$RCLONE_BIN" sync "$SRC" "$DEST" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
+  if ! "$RCLONE_BIN" sync "$SRC" "$DEST" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line; then
+    echo "[Checkpoint] Failed to create checkpoint." >&2
+    return 1
+  fi
+  if ! "$RCLONE_BIN" check "$SRC" "$DEST" "${EXCLUDES[@]}" --one-way --download 2>/dev/null; then
+    echo "[Checkpoint] Verification failed for $DEST." >&2
+    log_event "checkpoint verification failed: $TS"
+    return 1
+  fi
+  log_event "checkpoint created and verified: $TS"
 
   echo "[Checkpoint] Pruning old checkpoints (keeping 3)..."
   mapfile -t LIST < <("$RCLONE_BIN" lsf "$CHECK_DIR" --dirs-only 2>/dev/null | sort -r)
@@ -97,7 +88,10 @@ create_checkpoint() {
     for ((i=3; i<${#LIST[@]}; i++)); do
       D="${LIST[$i]%/}"
       echo "  Deleting old: $D"
-      "$RCLONE_BIN" purge "$CHECK_DIR/$D" --quiet 2>/dev/null || true
+      if ! "$RCLONE_BIN" purge "$CHECK_DIR/$D" --quiet 2>/dev/null; then
+        echo "[Checkpoint] Failed to delete old checkpoint: $D" >&2
+        return 1
+      fi
     done
   fi
   echo "[Checkpoint] Done → $DEST"
@@ -115,7 +109,16 @@ sync_current() {
   fi
 
   echo "[Final] Syncing to current/ (only changed files)..."
-  "$RCLONE_BIN" sync "$SRC" "$CURRENT_PATH" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
+  if ! "$RCLONE_BIN" sync "$SRC" "$CURRENT_PATH" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line; then
+    echo "[Final] Failed to sync current/." >&2
+    return 1
+  fi
+  if ! "$RCLONE_BIN" check "$SRC" "$CURRENT_PATH" "${EXCLUDES[@]}" --one-way --download 2>/dev/null; then
+    echo "[Final] Verification failed for current/." >&2
+    log_event "current sync verification failed"
+    return 1
+  fi
+  log_event "current sync completed and verified"
   echo "[Final] current/ is now up to date."
 }
 

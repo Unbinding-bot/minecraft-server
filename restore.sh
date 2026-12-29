@@ -2,30 +2,16 @@
 set -e
 cd "$(dirname "$0")"
 
+source ./sync-config.sh
+SRC=$(server_path) || exit 1
+acquire_lock restore || exit 1
+trap 'log_event "restore script exited"; release_lock' EXIT
+
 RCLONE_DIR="./rclone"
 RCLONE_BIN="$RCLONE_DIR/rclone"
-REMOTE_BASE="gdrive:mc-server"
+REMOTE_BASE="${SYNC_CONFIG[remote_base]}"
 CURRENT_PATH="$REMOTE_BASE/current"
 CHECK_DIR="$REMOTE_BASE/checkpoints"
-
-EXCLUDES=(
-  --exclude "logs/**"
-  --exclude "crash-reports/**"
-  --exclude "cache/**"
-  --exclude "libraries/**"
-  --exclude ".fabric/**"
-  --exclude "squaremap/web/tiles/**"
-  --exclude "*.zip"
-  --exclude ".tmp_sync/**"
-  --exclude "_prev_backup*/**"
-  --exclude "runtime/**"
-  --exclude "playit/**"
-  --exclude "cloudflared/**"
-  --exclude "rclone/**"
-  --exclude "gdrive.env"
-  --exclude ".git/**"
-  --exclude "session.lock"
-)
 
 ensure_rclone() {
   if [[ -x "$RCLONE_BIN" ]]; then return; fi
@@ -53,10 +39,6 @@ test_rclone_config() {
   fi
 }
 
-server_path() {
-  if [[ -d "./server" ]]; then echo "./server"; else echo "."; fi
-}
-
 show_diffs() {
   local REMOTE_PATH="$1"
   local LABEL="$2"
@@ -68,7 +50,11 @@ show_diffs() {
   echo "------------------------------------------------------------"
 
   TMP=$(mktemp)
-  "$RCLONE_BIN" check "$SRC" "$REMOTE_PATH" "${EXCLUDES[@]}" --combined "$TMP" --one-way 2>/dev/null || true
+  if ! "$RCLONE_BIN" check "$SRC" "$REMOTE_PATH" "${EXCLUDES[@]}" --combined "$TMP" --one-way 2>/dev/null; then
+    rm -f "$TMP"
+    echo "Could not compare local files with this backup." >&2
+    return 1
+  fi
 
   ONLY_REMOTE=()
   ONLY_LOCAL=()
@@ -140,7 +126,7 @@ test_rclone_config
 
 clear
 echo "=================================================="
-echo "     MC-SERVER RESTORE"
+echo "     ${SYNC_CONFIG[restore.title]}"
 echo "=================================================="
 echo "Fetching available backups..."
 
@@ -171,11 +157,15 @@ for b in "${BACKUPS[@]}"; do
   IFS='|' read -r i label path <<< "$b"
   echo " [$i] $label"
 done
-echo " [Q] Quit"
+echo " [Q] ${SYNC_CONFIG[restore.choice.quit]}"
 echo ""
 
-read -r -p "Select a backup: " SEL
+read -r -p "${SYNC_CONFIG[restore.prompt.backup]} " SEL
 if [[ "$SEL" == "Q" || "$SEL" == "q" ]]; then exit 0; fi
+if [[ ! "$SEL" =~ ^[0-9]+$ ]]; then
+  echo "Invalid selection."
+  exit 1
+fi
 
 CHOSEN=""
 for b in "${BACKUPS[@]}"; do
@@ -196,10 +186,10 @@ IFS='|' read -r _ LABEL REMOTE_PATH <<< "$CHOSEN"
 echo ""
 echo "Selected: $LABEL"
 echo "What do you want to do?"
-echo " [1] Show detailed file differences + timestamps"
-echo " [2] Restore it (only downloads what is different)"
-echo " [3] Back / Cancel"
-read -r -p "Choice: " ACTION
+echo " [1] ${SYNC_CONFIG[restore.choice.diffs]}"
+echo " [2] ${SYNC_CONFIG[restore.choice.restore]}"
+echo " [3] ${SYNC_CONFIG[restore.choice.cancel]}"
+read -r -p "${SYNC_CONFIG[restore.prompt.action]} " ACTION
 
 if [[ "$ACTION" == "1" ]]; then
   show_diffs "$REMOTE_PATH" "$LABEL"
