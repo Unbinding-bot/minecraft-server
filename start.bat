@@ -3,8 +3,26 @@ setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 title MC Server (Fabric 1.21.1) - rclone
 
+:: Read shared settings from sync.conf (with defaults if missing)
+set "AUTOSYNC_ENABLED=true"
+set "DEFAULT_RAM=4"
+set "CHECKPOINTS_ENABLED=true"
+set "FINAL_SYNC_PROMPT=true"
+set "MAP_PORT=8080"
+set "INTERVAL_MIN=10"
+set "RETENTION=3"
+for /f "usebackq tokens=1,* delims==" %%A in (`powershell -NoProfile -ExecutionPolicy Bypass -Command "if (Test-Path '%~dp0sync.conf') { Get-Content '%~dp0sync.conf' | ForEach-Object { if ($_ -match '^\s*([A-Za-z0-9_.]+)\s*=\s*(.+?)\s*$' -and $_ -notmatch '^\s*#') { $Matches[1] + '=' + $Matches[2] } } }"`) do (
+    if "%%A"=="startup.autosync" set "AUTOSYNC_ENABLED=%%B"
+    if "%%A"=="startup.default_ram_gb" set "DEFAULT_RAM=%%B"
+    if "%%A"=="startup.checkpoint_loop" set "CHECKPOINTS_ENABLED=%%B"
+    if "%%A"=="startup.final_sync_prompt" set "FINAL_SYNC_PROMPT=%%B"
+    if "%%A"=="map.web_port" set "MAP_PORT=%%B"
+    if "%%A"=="backup.interval_minutes" set "INTERVAL_MIN=%%B"
+    if "%%A"=="backup.retention_count" set "RETENTION=%%B"
+)
+
 :: Optional quick autosync check on start (comment out if you don't want it)
-if exist "%~dp0autosync.ps1" (
+if "%AUTOSYNC_ENABLED%"=="true" if exist "%~dp0autosync.ps1" (
     echo [Start] Running quick auto-sync check...
     powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0autosync.ps1"
     echo.
@@ -48,16 +66,16 @@ if not defined JAVA_CMD (
     )
 )
 
-set /p RAM="Enter RAM allocation in GB (recommended 4 to 6, press Enter for 4): "
-if "%RAM%"=="" set RAM=4
+set /p RAM="Enter RAM allocation in GB (press Enter for %DEFAULT_RAM%): "
+if "%RAM%"=="" set "RAM=%DEFAULT_RAM%"
 
 :: Create temporary silent launcher helper
 echo CreateObject("WScript.Shell").Run WScript.Arguments(0), 0, False > "%TEMP%\run_hidden.vbs"
 
 :: Start background checkpoint loop (rclone)
-if exist "%~dp0backup.ps1" (
+if "%CHECKPOINTS_ENABLED%"=="true" if exist "%~dp0backup.ps1" (
     wscript //nologo "%TEMP%\run_hidden.vbs" "powershell -NoProfile -ExecutionPolicy Bypass -File ""%~dp0backup.ps1"" -Mode ""loop"""
-    echo [Backup] Checkpoint loop started (every 10 min, keep last 3).
+    echo [Backup] Checkpoint loop started (every %INTERVAL_MIN% min, keep last %RETENTION%).
 )
 
 :: Playit
@@ -69,7 +87,7 @@ if exist "%~dp0playit\playit.exe" if exist "%~dp0playit\playit.toml" (
 :: Cloudflare / squaremap
 if exist "%~dp0cloudflared\cloudflared.exe" (
     del /f /q "%TEMP%\cf_map.log" >nul 2>nul
-    wscript //nologo "%TEMP%\run_hidden.vbs" "cmd /c """"%~dp0cloudflared\cloudflared.exe"" tunnel --url http://localhost:8080 > ""%TEMP%\cf_map.log"" 2>&1"""
+    wscript //nologo "%TEMP%\run_hidden.vbs" "cmd /c """"%~dp0cloudflared\cloudflared.exe"" tunnel --url http://localhost:!MAP_PORT! > ""%TEMP%\cf_map.log"" 2>&1"""
     powershell -NoProfile -ExecutionPolicy Bypass -Command ^
       "$log = Join-Path $env:TEMP 'cf_map.log'; " ^
       "for ($i=0; $i -lt 30; $i++) { " ^
@@ -94,7 +112,7 @@ if not exist "%~dp0server\fabric-server-launch.jar" (
     exit /b 1
 )
 
-echo Starting MC Server with %RAM%GB RAM (rclone checkpoints every 10 min)...
+echo Starting MC Server with %RAM%GB RAM (rclone checkpoints every %INTERVAL_MIN% min, keep last %RETENTION%)...
 pushd "%~dp0server"
 call "%JAVA_CMD%" -Xms%RAM%G -Xmx%RAM%G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 -jar "%~dp0server\fabric-server-launch.jar" nogui
 set "MC_EXIT=%ERRORLEVEL%"
@@ -111,7 +129,7 @@ if exist "%~dp0server\world\session.lock" del /f /q "%~dp0server\world\session.l
 echo Server stopped!
 set "SCRIPT_EXIT=%MC_EXIT%"
 if "%MC_EXIT%"=="0" (
-    if exist "%~dp0backup.ps1" (
+    if "%FINAL_SYNC_PROMPT%"=="true" if exist "%~dp0backup.ps1" (
         echo Uploading final state to current/ on Drive...
         powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0backup.ps1" -Mode "final"
         if errorlevel 1 set "SCRIPT_EXIT=!ERRORLEVEL!"

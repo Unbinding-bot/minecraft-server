@@ -1,21 +1,32 @@
 #!/usr/bin/env bash
 cd "$(dirname "$0")"
 
+# Load shared settings (validation runs inside sync-config.sh)
+source ./sync-config.sh
+
+DO_AUTOSYNC=$(bool_setting startup.autosync true && echo yes || echo no)
+DEFAULT_RAM=$(int_setting startup.default_ram_gb 4)
+DO_CHECKPOINTS=$(bool_setting startup.checkpoint_loop true && echo yes || echo no)
+DO_FINAL_PROMPT=$(bool_setting startup.final_sync_prompt true && echo yes || echo no)
+MAP_PORT=$(int_setting map.web_port 8080)
+INTERVAL_MIN=$(int_setting backup.interval_minutes 10)
+RETENTION=$(int_setting backup.retention_count 3)
+
 # Optional quick autosync on start
-if [[ -x ./autosync.sh ]]; then
+if [[ "$DO_AUTOSYNC" == "yes" && -x ./autosync.sh ]]; then
   echo "[Start] Running quick auto-sync check..."
   ./autosync.sh
   echo ""
 fi
 
-read -r -p "Enter RAM allocation in GB (recommended 4 to 5 on 12GB laptop, press Enter for 4): " RAM
-RAM=${RAM:-4}
+read -r -p "Enter RAM allocation in GB (press Enter for $DEFAULT_RAM): " RAM
+RAM=${RAM:-$DEFAULT_RAM}
 
 # Start background checkpoint loop
-if [[ -x ./backup.sh ]]; then
+if [[ "$DO_CHECKPOINTS" == "yes" && -x ./backup.sh ]]; then
   ./backup.sh loop &
   BACKUP_PID=$!
-  echo "[Backup] Checkpoint loop started (PID $BACKUP_PID, every 10 min, keep last 3)."
+  echo "[Backup] Checkpoint loop started (PID $BACKUP_PID, every $INTERVAL_MIN min, keep last $RETENTION)."
 else
   BACKUP_PID=""
 fi
@@ -80,7 +91,7 @@ CF_PID=""
 if [[ -f "./cloudflared/cloudflared" ]]; then
   chmod +x "./cloudflared/cloudflared" 2>/dev/null || true
   rm -f /tmp/cf_map.log
-  ./cloudflared/cloudflared tunnel --url http://localhost:8080 > /tmp/cf_map.log 2>&1 &
+  ./cloudflared/cloudflared tunnel --url "http://localhost:$MAP_PORT" > /tmp/cf_map.log 2>&1 &
   CF_PID=$!
   for i in $(seq 1 30); do
     sleep 1
@@ -146,7 +157,7 @@ rm -f "server/world/session.lock" "world/session.lock"
 
 if [[ "$EXIT_CODE" -eq 0 ]]; then
   echo "Server stopped cleanly!"
-  if [[ -x ./backup.sh ]]; then
+  if [[ "$DO_FINAL_PROMPT" == "yes" && -x ./backup.sh ]]; then
     read -r -t 5 -p "Sync final state to current/ on Drive? [Y/n] (auto in 5s): " SKIP || true
     echo ""
     if [[ ! "$SKIP" =~ ^[Nn]$ ]]; then

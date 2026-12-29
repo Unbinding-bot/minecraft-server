@@ -3,7 +3,7 @@
 This folder contains cross-platform launchers, backups, restore tools, and server
 management scripts for a Fabric Minecraft server. Windows scripts use `.bat` and
 PowerShell; Linux scripts use Bash. Both platforms share `sync.conf` for remote
-paths, exclusions, and menu labels.
+paths, exclusions, backup timing, startup behavior, and menu labels.
 
 ## Requirements
 
@@ -73,16 +73,34 @@ Edit `sync.conf` to change:
 
 - `remote_base`: rclone destination, default `gdrive:mc-server`
 - `exclude=*`: rclone exclusion patterns
+- `backup.interval_minutes`: minutes between automatic checkpoints, 1 to 1440,
+  default `10`
+- `backup.retention_count`: checkpoints kept on Drive, 1 to 100, default `3`
+- `startup.default_ram_gb`: RAM preset used when you press Enter at the RAM
+  prompt, 1 to 64, default `4`
+- `startup.autosync`: run the quick auto-sync check on start, default `true`
+- `startup.checkpoint_loop`: start the background checkpoint loop, default
+  `true`
+- `startup.final_sync_prompt`: offer the final `current/` upload after a clean
+  stop, default `true`
+- `map.web_port`: local port cloudflared tunnels for the squaremap quick tunnel,
+  1 to 65535, default `8080` (must match `server.properties` `http-port`)
 - `sync.*`: sync menu text
 - `restore.*`: restore menu text
 
 `sync-config.sh` reads the file in Bash. `sync-config.ps1` reads the same file in
 PowerShell. Keep all three files beside the scripts.
 
+Invalid values stop the scripts: whole-number settings must parse as integers
+within their bounds, and toggle settings accept only `true` or `false`. Omitting
+an optional setting falls back to the default.
+
 Example:
 
 ```text
 remote_base=gdrive:mc-server
+backup.interval_minutes=15
+startup.default_ram_gb=6
 exclude=logs/**
 exclude=session.lock
 ```
@@ -235,7 +253,8 @@ Backups:
 
 - Exclude logs, crash reports, cache, Fabric processed files, rclone, runtime,
   tunnels, temporary sync files, and `session.lock`
-- Keep the three newest checkpoints
+- Keep the newest checkpoints per `backup.retention_count` (default 3)
+- Checkpoint every `backup.interval_minutes` (default 10)
 - Remove stale `session.lock` files only when the server is stopped
 - Verify checkpoint and `current/` uploads after they finish
 
@@ -354,10 +373,11 @@ Windows:
 test-scripts.bat
 ```
 
-The Linux suite checks Bash syntax, shared config, missing-server guards,
-and auto-sync copy behavior. The Windows suite checks PowerShell parsing,
-shared config, server guards, batch wrappers, high-risk invariant strings,
-and management-tool presence.
+The Linux suite checks Bash syntax, shared config, config validation (bad
+values are rejected), missing-server guards, and auto-sync copy behavior. The
+Windows suite checks PowerShell parsing, shared config, config validation,
+server guards, batch wrappers, high-risk invariant strings, and management-tool
+presence.
 
 Reports:
 

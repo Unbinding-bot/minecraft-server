@@ -32,6 +32,55 @@ for key in remote_base exclude \
   fi
 done
 
+# Whole-number settings with bounds. Keys listed here are optional; a value
+# present must be a positive integer within its bounds.
+validate_int() {
+  local key="$1" min="$2" max="$3"
+  local val="${SYNC_CONFIG[$key]:-}"
+  [[ -z "$val" ]] && return 0
+  if [[ ! "$val" =~ ^[0-9]+$ ]]; then
+    echo "Config value for $key must be a whole number, got: $val" >&2
+    exit 1
+  fi
+  if (( val < min || val > max )); then
+    echo "Config value for $key must be between $min and $max, got: $val" >&2
+    exit 1
+  fi
+}
+validate_int backup.interval_minutes 1 1440
+validate_int backup.retention_count 1 100
+validate_int startup.default_ram_gb 1 64
+validate_int map.web_port 1 65535
+
+# true/false settings. Keys listed here are optional; a value present must be
+# true or false exactly.
+validate_bool() {
+  local key="$1"
+  local val="${SYNC_CONFIG[$key]:-}"
+  [[ -z "$val" ]] && return 0
+  if [[ "$val" != "true" && "$val" != "false" ]]; then
+    echo "Config value for $key must be true or false, got: $val" >&2
+    exit 1
+  fi
+}
+validate_bool startup.autosync
+validate_bool startup.checkpoint_loop
+validate_bool startup.final_sync_prompt
+
+# Helper: read an integer setting with a default (used by backup/start).
+int_setting() {
+  local key="$1" default="$2"
+  local val="${SYNC_CONFIG[$key]:-}"
+  echo "${val:-$default}"
+}
+
+# Helper: read a boolean setting with a default (used by start).
+bool_setting() {
+  local key="$1" default="$2"
+  local val="${SYNC_CONFIG[$key]:-$default}"
+  [[ "$val" == "true" ]]
+}
+
 server_path() {
   if [[ -d "./server" ]]; then
     echo "./server"

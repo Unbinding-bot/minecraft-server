@@ -19,6 +19,35 @@ echo "[test] Shared config"
 source ./sync-config.sh
 test "${SYNC_CONFIG[remote_base]}" = "gdrive:mc-server"
 test "${#EXCLUDES[@]}" -eq 32
+test "$(int_setting backup.interval_minutes 10)" = "10"
+test "$(int_setting backup.retention_count 3)" = "3"
+test "$(int_setting startup.default_ram_gb 4)" = "4"
+test "$(int_setting map.web_port 8080)" = "8080"
+test "$(bool_setting startup.autosync true && echo on || echo off)" = "on"
+test "$(bool_setting startup.final_sync_prompt true && echo on || echo off)" = "on"
+
+echo "[test] Config validation rejects bad values"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cp sync-config.sh sync.conf "$tmp/"
+for bad in "backup.interval_minutes=0" "backup.interval_minutes=abc" \
+           "backup.retention_count=101" "startup.default_ram_gb=-4" \
+           "startup.autosync=maybe" "map.web_port=70000"; do
+  cp sync.conf "$tmp/sync.conf"
+  echo "$bad" >> "$tmp/sync.conf"
+  set +e
+  output=$(cd "$tmp" && bash -c 'source ./sync-config.sh' 2>&1)
+  status=$?
+  set -e
+  test "$status" -ne 0
+  grep -qE "must be (a whole number|between|true or false)" <<<"$output"
+done
+rm "$tmp/sync.conf"
+
+echo "[test] Defaults apply when optional settings are absent"
+grep -vE '^(backup|startup|map)\.' sync.conf > "$tmp/sync.conf"
+output=$(cd "$tmp" && bash -c 'source ./sync-config.sh && echo "$(int_setting backup.interval_minutes 10) $(bool_setting startup.autosync true && echo on || echo off)"')
+test "$output" = "10 on"
 
 echo "[test] Missing server guard"
 tmp=$(mktemp -d)

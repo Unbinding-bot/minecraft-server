@@ -82,6 +82,52 @@ Test-Step "Shared config parses and validates" {
     if ($excludeCount -ne 16) {
         throw "Expected 16 exclude rules, found $excludeCount"
     }
+    if ((Get-ConfigInt "backup.interval_minutes" 10) -ne 10) {
+        throw "Unexpected backup.interval_minutes"
+    }
+    if ((Get-ConfigInt "backup.retention_count" 3) -ne 3) {
+        throw "Unexpected backup.retention_count"
+    }
+    if ((Get-ConfigInt "startup.default_ram_gb" 4) -ne 4) {
+        throw "Unexpected startup.default_ram_gb"
+    }
+    if ((Get-ConfigInt "map.web_port" 8080) -ne 8080) {
+        throw "Unexpected map.web_port"
+    }
+    if (-not (Get-ConfigBool "startup.autosync" $true)) {
+        throw "Unexpected startup.autosync"
+    }
+    if (-not (Get-ConfigBool "startup.checkpoint_loop" $true)) {
+        throw "Unexpected startup.checkpoint_loop"
+    }
+    if (-not (Get-ConfigBool "startup.final_sync_prompt" $true)) {
+        throw "Unexpected startup.final_sync_prompt"
+    }
+}
+
+Test-Step "Config validation rejects bad values" {
+    $tempRoot = Join-Path $env:TEMP ("mc-config-tests-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
+    try {
+        Copy-Item (Join-Path $PSScriptRoot "sync-config.ps1") $tempRoot -Force
+        foreach ($bad in @("backup.interval_minutes=0",
+                           "backup.interval_minutes=abc",
+                           "backup.retention_count=101",
+                           "startup.default_ram_gb=-4",
+                           "startup.autosync=maybe",
+                           "map.web_port=70000")) {
+            Copy-Item (Join-Path $PSScriptRoot "sync.conf") $tempRoot -Force
+            Add-Content -LiteralPath (Join-Path $tempRoot "sync.conf") -Value $bad
+            $output = powershell -NoProfile -ExecutionPolicy Bypass -Command `
+                ". (Join-Path '$tempRoot' 'sync-config.ps1')" 2>&1
+            if ($LASTEXITCODE -eq 0) {
+                throw "Config with '$bad' was accepted"
+            }
+        }
+    }
+    finally {
+        Remove-Item $tempRoot -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 Test-Step "Required server data is guarded" {

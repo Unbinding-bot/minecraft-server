@@ -41,6 +41,54 @@ foreach ($key in $requiredKeys) {
     }
 }
 
+# Whole-number settings with bounds. Keys listed here are optional; a value
+# present must be a positive integer within its bounds.
+function Test-ConfigInt([string]$Key, [int]$Min, [int]$Max) {
+    $value = $SyncConfig[$Key]
+    if (-not $value) { return }
+    $parsed = 0
+    if (-not [int]::TryParse($value, [ref]$parsed)) {
+        throw "Config value for $Key must be a whole number, got: $value"
+    }
+    if ($parsed -lt $Min -or $parsed -gt $Max) {
+        throw "Config value for $Key must be between $Min and $Max, got: $value"
+    }
+}
+Test-ConfigInt "backup.interval_minutes" 1 1440
+Test-ConfigInt "backup.retention_count" 1 100
+Test-ConfigInt "startup.default_ram_gb" 1 64
+Test-ConfigInt "map.web_port" 1 65535
+
+# true/false settings. Keys listed here are optional; a value present must be
+# true or false exactly.
+function Test-ConfigBool([string]$Key) {
+    $value = $SyncConfig[$Key]
+    if (-not $value) { return }
+    if ($value -ne "true" -and $value -ne "false") {
+        throw "Config value for $Key must be true or false, got: $value"
+    }
+}
+Test-ConfigBool "startup.autosync"
+Test-ConfigBool "startup.checkpoint_loop"
+Test-ConfigBool "startup.final_sync_prompt"
+
+# Helper: read an integer setting with a default (used by backup/start).
+function Get-ConfigInt([string]$Key, [int]$Default) {
+    $value = $SyncConfig[$Key]
+    if (-not $value) { return $Default }
+    $parsed = 0
+    if (-not [int]::TryParse($value, [ref]$parsed)) { return $Default }
+    return $parsed
+}
+
+# Helper: read a boolean setting with a default (used by start).
+function Get-ConfigBool([string]$Key, [bool]$Default) {
+    $value = $SyncConfig[$Key]
+    if ($value -eq "true") { return $true }
+    if ($value -eq "false") { return $false }
+    return $Default
+}
+
 function Get-ServerPath {
     $serverPath = Join-Path $PSScriptRoot "server"
     if (-not (Test-Path $serverPath -PathType Container)) {

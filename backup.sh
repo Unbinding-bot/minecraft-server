@@ -19,6 +19,9 @@ RCLONE_BIN="$RCLONE_DIR/rclone"
 REMOTE_BASE="${SYNC_CONFIG[remote_base]}"
 CURRENT_PATH="$REMOTE_BASE/current"
 CHECK_DIR="$REMOTE_BASE/checkpoints"
+INTERVAL_MIN=$(int_setting backup.interval_minutes 10)
+RETENTION=$(int_setting backup.retention_count 3)
+INTERVAL_SECS=$(( INTERVAL_MIN * 60 ))
 
 ensure_rclone() {
   if [[ -x "$RCLONE_BIN" ]]; then return; fi
@@ -82,10 +85,10 @@ create_checkpoint() {
   fi
   log_event "checkpoint created and verified: $TS"
 
-  echo "[Checkpoint] Pruning old checkpoints (keeping 3)..."
+  echo "[Checkpoint] Pruning old checkpoints (keeping $RETENTION)..."
   mapfile -t LIST < <("$RCLONE_BIN" lsf "$CHECK_DIR" --dirs-only 2>/dev/null | sort -r)
-  if (( ${#LIST[@]} > 3 )); then
-    for ((i=3; i<${#LIST[@]}; i++)); do
+  if (( ${#LIST[@]} > RETENTION )); then
+    for ((i=RETENTION; i<${#LIST[@]}; i++)); do
       D="${LIST[$i]%/}"
       echo "  Deleting old: $D"
       if ! "$RCLONE_BIN" purge "$CHECK_DIR/$D" --quiet 2>/dev/null; then
@@ -124,9 +127,9 @@ sync_current() {
 
 case "$MODE" in
   loop)
-    echo "[Backup] Background checkpoint loop started (every 10 min, keep last 3)."
+    echo "[Backup] Background checkpoint loop started (every $INTERVAL_MIN min, keep last $RETENTION)."
     while true; do
-      sleep 600
+      sleep "$INTERVAL_SECS"
       create_checkpoint || echo "[Backup] Checkpoint failed."
     done
     ;;

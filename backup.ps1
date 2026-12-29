@@ -14,6 +14,9 @@ $RcloneExe   = Join-Path $RcloneDir "rclone.exe"
 $RemoteBase  = $SyncConfig["remote_base"]
 $CurrentPath = "$RemoteBase/current"
 $CheckDir    = "$RemoteBase/checkpoints"
+$IntervalMin = Get-ConfigInt "backup.interval_minutes" 10
+$Retention   = Get-ConfigInt "backup.retention_count" 3
+$IntervalSecs = $IntervalMin * 60
 
 function Ensure-Rclone {
     if (Test-Path $RcloneExe) { return }
@@ -94,15 +97,15 @@ function Create-Checkpoint {
     }
     Write-ScriptLog "checkpoint created and verified: $ts"
 
-    # Prune – keep only the newest 3
-    Write-Host "[Checkpoint] Pruning old checkpoints (keeping 3)..." -ForegroundColor DarkGray
+    # Prune – keep only the newest N
+    Write-Host "[Checkpoint] Pruning old checkpoints (keeping $Retention)..." -ForegroundColor DarkGray
     $list = & $RcloneExe lsf "$CheckDir" --dirs-only 2>$null
     if ($LASTEXITCODE -ne 0) {
         throw "[Checkpoint] Could not list checkpoints for pruning (rclone exit code $LASTEXITCODE)."
     }
     if ($list) {
         $sorted = $list | Sort-Object -Descending
-        $toDelete = $sorted | Select-Object -Skip 3
+        $toDelete = $sorted | Select-Object -Skip $Retention
         foreach ($d in $toDelete) {
             $d = $d.TrimEnd("/")
             Write-Host "  Deleting old checkpoint: $d" -ForegroundColor DarkGray
@@ -145,9 +148,9 @@ $src = Get-ServerPath
 Acquire-ScriptLock "backup"
 trap { Release-ScriptLock }
 if ($Mode -eq "loop") {
-    Write-Host "[Backup] Background checkpoint loop started (every 10 min, keep last 3)." -ForegroundColor DarkCyan
+    Write-Host "[Backup] Background checkpoint loop started (every $IntervalMin min, keep last $Retention)." -ForegroundColor DarkCyan
     while ($true) {
-        Start-Sleep -Seconds 600
+        Start-Sleep -Seconds $IntervalSecs
         try { Create-Checkpoint } catch { Write-Host "[Backup] Checkpoint error: $_" -ForegroundColor Red }
     }
 }
