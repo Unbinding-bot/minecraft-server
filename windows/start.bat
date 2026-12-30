@@ -133,12 +133,18 @@ echo Starting MC Server with %RAM%GB RAM (rclone checkpoints every %INTERVAL_MIN
 
 :: Fabric libraries are excluded from sync - regenerate via the official
 :: self-installing launcher if they are missing (ClassNotFoundException guard)
+:: Loader version pinned to 0.20.1 = version this server was installed with.
 if exist "%ROOT%\server\libraries\net\fabricmc" goto fabric_ok
 echo [Fabric] Server libraries missing - downloading self-installing launcher...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$m = (Invoke-RestMethod 'https://meta.fabricmc.net/v2/versions/loader/1.21.1' | Select-Object -First 1).loader.version; Invoke-WebRequest -Uri ('https://meta.fabricmc.net/v2/versions/loader/1.21.1/' + $m + '/1.1.0/server/jar') -OutFile '%ROOT%\server\fabric-server-launch.jar' -UseBasicParsing" >nul 2>&1
-if exist "%ROOT%\server\libraries\net\fabricmc" goto fabric_ok
-echo        Libraries fetch - they will install on first boot. If the server
-echo        fails again with ClassNotFoundException, check the console above.
+del /f /q "%ROOT%\server\fabric-server-launch.jar" >nul 2>&1
+curl.exe -fsSL "https://meta.fabricmc.net/v2/versions/loader/1.21.1/0.20.1/1.1.0/server/jar" -o "%ROOT%\server\fabric-server-launch.jar"
+if errorlevel 1 powershell -NoProfile -ExecutionPolicy Bypass -Command "Invoke-WebRequest -Uri 'https://meta.fabricmc.net/v2/versions/loader/1.21.1/0.20.1/1.1.0/server/jar' -OutFile '%ROOT%\server\fabric-server-launch.jar' -UseBasicParsing"
+if not exist "%ROOT%\server\fabric-server-launch.jar" (
+    echo ERROR: Could not download the Fabric launcher jar. Check internet.
+    pause
+    exit /b 1
+)
+echo [Fabric] Launcher downloaded - libraries install on this first boot.
 :fabric_ok
 
 pushd "%ROOT%\server"
