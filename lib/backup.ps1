@@ -58,7 +58,7 @@ function Test-RcloneConfig {
         Write-Host ""
         exit 1
     }
-    if ($remotes -notmatch "^$remoteName:") {
+    if ($remotes -notmatch "^${remoteName}:") {
         Write-Host "No remote named '$remoteName' found. Please create one with: .\rclone\rclone.exe config" -ForegroundColor Red
         exit 1
     }
