@@ -165,9 +165,9 @@ function Sync-Current {
 
 # ========== Main ==========
 $src = $Root   # whole server folder: worlds, configs, scripts
-Acquire-ScriptLock "backup"
-trap { Release-ScriptLock }
 if ($Mode -eq "loop") {
+    Acquire-ScriptLock "backup"
+    trap { Release-ScriptLock }
     Write-Host "[Backup] Background checkpoint loop started (every $IntervalMin min, keep last $Retention)." -ForegroundColor DarkCyan
     while ($true) {
         Start-Sleep -Seconds $IntervalSecs
@@ -175,8 +175,12 @@ if ($Mode -eq "loop") {
     }
 }
 elseif ($Mode -eq "final") {
+    Acquire-ScriptLock "sync"
+    trap { Release-ScriptLock }
     Sync-Current
 }
 elseif ($Mode -eq "checkpoint") {
+    Acquire-ScriptLock "backup"
+    trap { Release-ScriptLock }
     Create-Checkpoint
 }
