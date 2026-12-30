@@ -196,6 +196,7 @@ del /f /q "%TEMP%\playit_mc.sock" >nul 2>nul
 if exist "%ROOT%\server\world\session.lock" del /f /q "%ROOT%\server\world\session.lock" >nul 2>nul
 
 echo Server stopped!
+popd 2>nul
 set "SCRIPT_EXIT=%MC_EXIT%"
 if "%MC_EXIT%"=="0" (
     if "%FINAL_SYNC_PROMPT%"=="true" if exist "%ROOT%\lib\backup.ps1" (
