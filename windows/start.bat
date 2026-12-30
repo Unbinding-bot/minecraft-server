@@ -88,7 +88,7 @@ echo CreateObject("WScript.Shell").Run WScript.Arguments(0), 0, False > "%TEMP%\
 :: Start background checkpoint loop (rclone)
 if "%CHECKPOINTS_ENABLED%"=="true" if exist "%ROOT%\lib\backup.ps1" (
     wscript //nologo "%TEMP%\run_hidden.vbs" "powershell -NoProfile -ExecutionPolicy Bypass -File ""%ROOT%\lib\backup.ps1"" -Mode ""loop"""
-    echo [Backup] Checkpoint loop started (every %INTERVAL_MIN% min, keep last %RETENTION%).
+    echo [Backup] Checkpoint loop started - every %INTERVAL_MIN% min, keep last %RETENTION%.
 )
 
 :: Playit (goto-flow: paren blocks + PowerShell inside them crash cmd.exe)
