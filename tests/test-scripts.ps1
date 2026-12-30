@@ -223,8 +223,18 @@ Test-Step "Config validation rejects bad values" {
             Copy-Item $confPath (Join-Path $confSub "sync.conf") -Force
             Add-Content -LiteralPath (Join-Path $confSub "sync.conf") -Value $bad
             $outFile = Join-Path $fx "err.txt"
-            & $psExe -NoProfile -ExecutionPolicy Bypass -Command `
-                ". (Join-Path '$libSub' 'sync-config.ps1')" *> $outFile
+            # PS 5.1: with ErrorActionPreference=Stop, a redirected child's
+            # stderr becomes a terminating error here. The child is SUPPOSED
+            # to fail (and write to stderr), so judge it by exit code only.
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            try {
+                & $psExe -NoProfile -ExecutionPolicy Bypass -Command `
+                    ". (Join-Path '$libSub' 'sync-config.ps1')" *> $outFile
+            }
+            finally {
+                $ErrorActionPreference = $prevEap
+            }
             if ($LASTEXITCODE -eq 0) {
                 throw "Config with '$bad' was accepted"
             }
