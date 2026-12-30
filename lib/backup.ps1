@@ -42,6 +42,7 @@ function Ensure-Rclone {
 }
 
 function Test-RcloneConfig {
+    $remoteName = ($RemoteBase -split ':')[0]
     $prevEap = $ErrorActionPreference
     $ErrorActionPreference = "Continue"  # native stderr redirect must not become terminating in PS 5.1
     & $RcloneExe listremotes 2>$null | Out-Null
@@ -53,12 +54,12 @@ function Test-RcloneConfig {
         Write-Host "rclone is not configured yet!" -ForegroundColor Red
         Write-Host "Run this once:" -ForegroundColor Yellow
         Write-Host "  .\rclone\rclone.exe config" -ForegroundColor Cyan
-        Write-Host "Create a remote named exactly '$($RemoteBase -split ':')[0]' (Google Drive)." -ForegroundColor Yellow
+        Write-Host "Create a remote named exactly '$remoteName' (Google Drive)." -ForegroundColor Yellow
         Write-Host ""
         exit 1
     }
-    if ($remotes -notmatch "^$($RemoteBase -split ':')[0]:") {
-        Write-Host "No remote named '$($RemoteBase -split ':')[0]' found. Please create one with: .\rclone\rclone.exe config" -ForegroundColor Red
+    if ($remotes -notmatch "^$remoteName:") {
+        Write-Host "No remote named '$remoteName' found. Please create one with: .\rclone\rclone.exe config" -ForegroundColor Red
         exit 1
     }
 }
