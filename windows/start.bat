@@ -116,12 +116,13 @@ exit /b 1
 :: Install our secret there (overwrite any claim-generated one), then run
 :: the daemon with stdout logging ("-s") captured to %TEMP%\playit.log.
 set "PSECRET="
-for /f "usebackq delims=" %%P in (`cmd /c ""%ROOT%\playit\playit.exe" secret-path" 2^>nul`) do if not defined PSECRET set "PSECRET=%%P"
+for /f "usebackq tokens=*" %%P in (`"%ROOT%\playit\playit.exe" secret-path 2^>nul`) do set "PSECRET=%%P"
 if not defined PSECRET (
     echo [playit] ERROR: could not determine secret path
-    goto playit_done
+    echo [playit] Trying fallback: %%LOCALAPPDATA%%\playit_gg\playit.toml
+    set "PSECRET=%LOCALAPPDATA%\playit_gg\playit.toml"
 )
-:: Trim trailing whitespace from PSECRET
+:: Trim trailing whitespace/CR from PSECRET
 set "PSECRET=!PSECRET: =!"
 echo [playit] Secret path: !PSECRET!
 if not exist "!PSECRET!" (
