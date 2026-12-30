@@ -93,24 +93,15 @@ if "%CHECKPOINTS_ENABLED%"=="true" if exist "%ROOT%\lib\backup.ps1" (
 
 :: Playit (goto-flow: paren blocks + PowerShell inside them crash cmd.exe)
 if not exist "%ROOT%\playit\playit.toml" goto playit_done
-:: Old playit builds lack --secret-path: probe --help, replace if too old
-set "PLAYIT_OLD=0"
-if exist "%ROOT%\playit\playit.exe" (
-    "%ROOT%\playit\playit.exe" --help 2>&1 | findstr /C:"--secret-path" >nul
-    if errorlevel 1 set "PLAYIT_OLD=1"
-)
-if "%PLAYIT_OLD%"=="1" (
-    echo [playit] Old playit.exe found - no --secret-path support - replacing with v2.1.1...
-    del /f /q "%ROOT%\playit\playit.exe" >nul 2>&1
-)
 if exist "%ROOT%\playit\playit.exe" goto playit_start
-echo [playit] playit.exe not found -- downloading...
+echo [playit] playit.exe not found -- downloading v2.1.1...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "New-Item -ItemType Directory -Path '%ROOT%\playit' -Force | Out-Null; try { Invoke-WebRequest -Uri 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-windows-x86_64.exe' -OutFile '%ROOT%\playit\playit.exe' -UseBasicParsing } catch { curl.exe -fsSL 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-windows-x86_64.exe' -o '%ROOT%\playit\playit.exe' }" >nul 2>&1
-if exist "%ROOT%\playit\playit.exe" goto playit_start
-echo ERROR: Failed to download playit.exe. Get it from https://playit.gg/download
-echo        into %ROOT%\playit\ and re-run start.bat.
-pause
-exit /b 1
+if not exist "%ROOT%\playit\playit.exe" (
+    echo ERROR: Failed to download playit.exe. Get it from https://playit.gg/download
+    echo        into %ROOT%\playit\ and re-run start.bat.
+    pause
+    exit /b 1
+)
 :playit_start
 :: Windows playit v2 reads secret from a fixed path ("playit secret-path").
 :: Install our secret there (overwrite any claim-generated one), then run
@@ -196,7 +187,6 @@ del /f /q "%TEMP%\playit_mc.sock" >nul 2>nul
 if exist "%ROOT%\server\world\session.lock" del /f /q "%ROOT%\server\world\session.lock" >nul 2>nul
 
 echo Server stopped!
-popd 2>nul
 set "SCRIPT_EXIT=%MC_EXIT%"
 if "%MC_EXIT%"=="0" (
     if "%FINAL_SYNC_PROMPT%"=="true" if exist "%ROOT%\lib\backup.ps1" (
