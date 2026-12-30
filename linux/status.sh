@@ -12,7 +12,7 @@ server_running=0
 while read -r pid; do
   [[ -n "$pid" ]] || continue
   cwd=$(readlink -f "/proc/$pid/cwd" 2>/dev/null || true)
-  if [[ "$cwd" == "$ROOT/$SRC" ]]; then server_running=1; break; fi
+  if [[ "$cwd" == "$SRC" ]]; then server_running=1; break; fi
 done < <(pgrep -f "fabric-server-launch\.jar|server-intermediary\.jar" 2>/dev/null || true)
 if (( server_running )); then echo "Server: RUNNING"; else echo "Server: STOPPED"; fi
 if [[ -f "$SRC/world/session.lock" ]]; then echo "Session lock: PRESENT"; else echo "Session lock: CLEAN"; fi

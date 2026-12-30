@@ -64,26 +64,26 @@ grep -vE '^(backup|startup|map)\.' "$CONFIG" > "$FX/config/sync.conf"
 output=$(cd "$FX/linux" && bash -c 'source ./sync-config.sh && echo "$(int_setting backup.interval_minutes 10) $(bool_setting startup.autosync true && echo on || echo off)"')
 test "$output" = "10 on"
 
-echo "[test] Missing server guard"
+echo "[test] Engines sync the whole server root"
 for name in backup autosync sync restore; do
-  make_fixture
-  cp "$LINUX/$name.sh" "$FX/linux/$name.sh"
-  # Mock rclone so the engine never downloads a real binary.
-  printf '#!/usr/bin/env bash\necho "gdrive:"\n' > "$FX/rclone/rclone"
-  chmod +x "$FX/rclone/rclone"
-  rm -rf "$FX/server"
-  set +e
-  if [[ "$name" == backup ]]; then
-    output=$(cd "$FX/linux" && bash ./backup.sh final 2>&1)
-  else
-    output=$(cd "$FX/linux" && bash ./"$name.sh" 2>&1)
-  fi
-  status=$?
-  set -e
-  test "$status" -ne 0
-  grep -q "Required server folder is missing" <<<"$output"
-  rm -rf "$FX"
+  grep -q 'SRC="\$ROOT"\|SRC="\$ROOT"   #' "$LINUX/$name.sh" || {
+    echo "FAIL: $name.sh does not sync the whole root"; exit 1; }
+  ! grep -q 'server_path' "$LINUX/$name.sh" || {
+    echo "FAIL: $name.sh still scopes to server_path"; exit 1; }
 done
+echo "  engines scope: \$ROOT (whole folder)"
+
+echo "[test] Missing server guard (preflight/status only)"
+make_fixture
+cp "$LINUX/status.sh" "$FX/linux/status.sh"
+rm -rf "$FX/server"
+set +e
+output=$(cd "$FX/linux" && bash ./status.sh 2>&1)
+status=$?
+set -e
+test "$status" -ne 0
+grep -q "Required server folder is missing" <<<"$output"
+rm -rf "$FX"
 
 echo "[test] Auto-sync uses copy and confirmation"
 make_fixture

@@ -30,7 +30,7 @@ function Test-RcloneConfig {
     $remoteExit = $LASTEXITCODE
     $ErrorActionPreference = $prevEap
     $remoteName = ($RemoteBase -split ':')[0]
-    if ($remoteExit -ne 0 -or -not ($remotes -match "^$remoteName:")) {
+    if ($remoteExit -ne 0 -or -not ($remotes -match "^${remoteName}:")) {
         Write-Host "rclone remote '$remoteName' not found. Run: .\rclone\rclone.exe config" -ForegroundColor Red
         exit 1
     }
@@ -55,7 +55,10 @@ function Invoke-SelectiveSync([string]$ServerPath) {
         Write-Host " [2] $($SyncConfig['sync.source.checkpoint'])"
         $sourceChoice = Read-Host $SyncConfig["sync.prompt.source"]
         if ($sourceChoice -eq "2") {
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"  # PS 5.1: native stderr must not terminate
             $checkpoints = @(& $RcloneExe lsf $CheckDir --dirs-only 2>$null | Sort-Object -Descending)
+            $ErrorActionPreference = $prevEap
             if ($LASTEXITCODE -ne 0 -or $checkpoints.Count -eq 0) {
                 Write-Host "No checkpoints found or the list could not be read." -ForegroundColor Red
                 return
@@ -91,7 +94,10 @@ function Invoke-SelectiveSync([string]$ServerPath) {
         return
     }
 
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"  # PS 5.1: native stderr must not terminate
     $files = @(& $RcloneExe lsf $source --files-only -R @Excludes 2>$null)
+    $ErrorActionPreference = $prevEap
     if ($LASTEXITCODE -ne 0) {
         Write-Host "Could not list files in '$source'." -ForegroundColor Red
         return
@@ -276,7 +282,7 @@ if (-not $Choice) {
     $Choice = Read-Host $SyncConfig["sync.prompt.choice"]
 }
 
-$src = Get-ServerPath
+$src = $Root
 Acquire-ScriptLock "sync"
 trap { Release-ScriptLock }
 Ensure-Rclone
@@ -300,7 +306,10 @@ elseif ($Choice -eq "1") {
     if ($sub -eq "2") {
         Write-Host ""
         Write-Host "Fetching checkpoint list..." -ForegroundColor DarkGray
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"  # PS 5.1: native stderr must not terminate
         $checkpoints = & $RcloneExe lsf $CheckDir --dirs-only 2>$null | Sort-Object -Descending
+        $ErrorActionPreference = $prevEap
         if (-not $checkpoints) {
             Write-Host "No checkpoints found." -ForegroundColor Red
             exit 1

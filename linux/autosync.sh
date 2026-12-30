@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 source ./sync-config.sh
-SRC=$(server_path) || exit 1
+SRC="$ROOT"   # the whole server folder syncs - worlds, configs and scripts
 acquire_lock autosync || exit 1
 trap 'log_event "autosync script exited"; release_lock' EXIT
 
@@ -42,13 +42,12 @@ test_rclone_config() {
 
 # Get newest mod time as unix timestamp
 newest_local() {
-  local SRC
-  SRC=$(server_path)
   # `|| true`: head -n1 exits early and SIGPIPEs sort (141) on big trees;
   # pipefail would otherwise kill the whole script after the banner.
-  find "$SRC" -type f \
-    ! -path "*/logs/*" ! -path "*/cache/*" ! -path "*/libraries/*" \
-    ! -path "*/.fabric/*" ! -path "*/crash-reports/*" \
+  find "$ROOT" -type f \
+    ! -path "*/rclone/*" ! -path "*/runtime/*" ! -path "*/playit/*" \
+    ! -path "*/cloudflared/*" ! -path "*/logs/*" ! -path "*/cache/*" \
+    ! -path "*/libraries/*" ! -path "*/.fabric/*" ! -path "*/crash-reports/*" \
     -printf '%T@\n' 2>/dev/null | LC_ALL=C sort -nr | head -n1 || true
 }
 
@@ -121,7 +120,7 @@ else
   exit 0
 fi
 
-SRC=$(server_path)
+SRC="$ROOT"
 
 if [[ "$ACTION" == "pull" ]]; then
   echo "Previewing non-destructive download; destination-only files will be kept..."

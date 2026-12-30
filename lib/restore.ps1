@@ -34,14 +34,14 @@ function Test-RcloneConfig {
     $remoteExit = $LASTEXITCODE
     $ErrorActionPreference = $prevEap
     $remoteName = ($RemoteBase -split ':')[0]
-    if ($remoteExit -ne 0 -or -not ($remotes -match "^$remoteName:")) {
+    if ($remoteExit -ne 0 -or -not ($remotes -match "^${remoteName}:")) {
         Write-Host "rclone remote '$remoteName' not found. Run: .\rclone\rclone.exe config" -ForegroundColor Red
         exit 1
     }
 }
 
 function Show-Diffs([string]$RemotePath, [string]$Label) {
-    $src = Get-ServerPath
+    $src = $Root
     Write-Host ""
     Write-Host "Comparing local ↔ $Label  (this may take a moment)..." -ForegroundColor Cyan
     Write-Host "------------------------------------------------------------"
@@ -53,7 +53,7 @@ function Show-Diffs([string]$RemotePath, [string]$Label) {
     $ErrorActionPreference = "Continue"
     & $RcloneExe check $src $RemotePath @Excludes --combined $tmp 2>$null
     $checkExit = $LASTEXITCODE
-    $ErrorActionPreference = $prevEap
+    $ErrorActionPreference = $prevEap  # (guard already set before the call)
     if ($checkExit -ge 2) {
         Remove-Item $tmp -Force -ErrorAction SilentlyContinue
         Write-Host "Could not compare local files with this backup." -ForegroundColor Red
@@ -117,7 +117,7 @@ function Show-Diffs([string]$RemotePath, [string]$Label) {
 }
 
 # ========== Main ==========
-$src = Get-ServerPath
+$src = $Root
 Acquire-ScriptLock "restore"
 trap { Release-ScriptLock }
 Ensure-Rclone
@@ -142,7 +142,10 @@ if ($currentExists) {
 }
 
 # checkpoints
-$cps = & $RcloneExe lsf $CheckDir --dirs-only 2>$null | Sort-Object -Descending
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"  # PS 5.1: native stderr must not terminate
+$cps = @(& $RcloneExe lsf $CheckDir --dirs-only 2>$null) | Sort-Object -Descending
+$ErrorActionPreference = $prevEap
 $idx = 2
 foreach ($c in $cps) {
     $name = $c.TrimEnd("/")
@@ -251,7 +254,7 @@ elseif ($action -eq "2") {
         }
     }
 
-    $src = Get-ServerPath
+    $src = $Root
     Write-Host "Restoring..." -ForegroundColor Cyan
     & $RcloneExe copy $chosen.Path $src @Excludes --create-empty-src-dirs -P --stats-one-line
     if ($LASTEXITCODE -eq 0) {

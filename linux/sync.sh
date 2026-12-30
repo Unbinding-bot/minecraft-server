@@ -3,7 +3,7 @@ set -e
 cd "$(dirname "$0")"
 
 source ./sync-config.sh
-SRC=$(server_path) || exit 1
+SRC="$ROOT"   # whole server folder: worlds, configs, scripts
 acquire_lock sync || exit 1
 trap 'log_event "sync script exited"; release_lock' EXIT
 
@@ -302,7 +302,7 @@ read -r -p "${SYNC_CONFIG[sync.prompt.choice]} " CHOICE
 
 ensure_rclone
 test_rclone_config
-SRC=$(server_path)
+SRC="$ROOT"
 
 if [[ "$CHOICE" == "3" ]]; then
   selective_sync

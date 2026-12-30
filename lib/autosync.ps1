@@ -21,8 +21,13 @@ function Ensure-Rclone {
 
 function Test-RcloneConfig {
     $remoteName = ($RemoteBase -split ':')[0]
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"  # native stderr redirect must not become terminating in PS 5.1
     & $RcloneExe listremotes 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0 -or ((& $RcloneExe listremotes) -notmatch "^$remoteName:")) {
+    $remoteExit = $LASTEXITCODE
+    $remotes = & $RcloneExe listremotes 2>$null
+    $ErrorActionPreference = $prevEap
+    if ($remoteExit -ne 0 -or -not ($remotes -match "^${remoteName}:")) {
         Write-Host "rclone remote '$remoteName' not found. Run: .\rclone\rclone.exe config" -ForegroundColor Red
         exit 1
     }
@@ -30,9 +35,15 @@ function Test-RcloneConfig {
 
 function Get-NewestModTime([string]$Path, [bool]$IsRemote) {
     if ($IsRemote) {
-        $jsonText = & $RcloneExe lsjson $Path --files-only -R --max-depth 5
-        if ($LASTEXITCODE -ne 0) {
-            throw "Failed to read remote file timestamps from $Path (rclone exit code $LASTEXITCODE)."
+        $prevEap = $ErrorActionPreference
+        $ErrorActionPreference = "Continue"  # native stderr redirect must not become terminating in PS 5.1
+        $jsonText = & $RcloneExe lsjson $Path --files-only -R --max-depth 5 2>$null
+        $exitCode = $LASTEXITCODE
+        $ErrorActionPreference = $prevEap
+        if ($exitCode -ne 0) {
+            # Missing remote folder is normal on first-ever sync — treat as empty.
+            if ($jsonText) { throw "Failed to read remote file timestamps from $Path (rclone exit code $exitCode)." }
+            return $null
         }
         $json = $jsonText | ConvertFrom-Json -ErrorAction Stop
         if (-not $json) { return $null }
@@ -41,14 +52,16 @@ function Get-NewestModTime([string]$Path, [bool]$IsRemote) {
     }
     else {
         $files = Get-ChildItem $Path -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -notmatch '\\(logs|cache|libraries|\.fabric|crash-reports)\\' }
+            Where-Object { $_.FullName -notmatch '\\(rclone|runtime|playit|cloudflared|logs|cache|libraries|\.fabric|crash-reports)\\' }
         if (-not $files) { return $null }
-        return ($files | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
+        # UTC: remote side is UTC; mixing local-time ticks with UTC ticks
+        # skews the comparison by the timezone offset.
+        return ($files | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc
     }
 }
 
 # ========== Main ==========
-$src = Get-ServerPath
+$src = $Root   # whole server folder: worlds, configs, scripts
 Acquire-ScriptLock "autosync"
 trap { Release-ScriptLock }
 Ensure-Rclone

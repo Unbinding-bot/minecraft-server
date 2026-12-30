@@ -1,5 +1,8 @@
 # This file lives in <ROOT>/linux/. ROOT is the live server folder that
-# holds server/, rclone/, playit/, cloudflared/, runtime/, logs/ and config/.
+# holds server/, rclone/, playit/, cloudflared/, runtime/, logs/, lib/,
+# windows/ and config/. Sync engines treat ROOT as the sync scope; only
+# re-downloadable tool dirs and transient files are excluded (see sync.conf).
+# server_path() is the game-data subfolder, used by status/preflight only.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 ROOT="$(dirname "$SCRIPT_DIR")"
 if [[ ! -d "$ROOT" ]]; then
@@ -111,8 +114,21 @@ acquire_lock() {
   local operation="${1:-operation}"
   LOCK_DIR="/tmp/mc-server-${operation}.lock"
   if ! mkdir "$LOCK_DIR" 2>/dev/null; then
-    echo "Another $operation operation is already running." >&2
-    return 1
+    # A previous run can leave a stale lock (crash, SIGKILL — traps never fire).
+    # If the recorded pid no longer exists, the lock is stale: remove and retry.
+    local lock_pid
+    lock_pid=$(cat "$LOCK_DIR/pid" 2>/dev/null || true)
+    if [[ -n "$lock_pid" ]] && ! kill -0 "$lock_pid" 2>/dev/null; then
+      log_event "removing stale lock: $operation (pid $lock_pid gone)"
+      rm -rf "$LOCK_DIR"
+      if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+        echo "Another $operation operation is already running." >&2
+        return 1
+      fi
+    else
+      echo "Another $operation operation is already running." >&2
+      return 1
+    fi
   fi
   printf '%s\n' "$$" > "$LOCK_DIR/pid"
   log_event "acquired lock: $operation"

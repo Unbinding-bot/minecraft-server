@@ -113,7 +113,9 @@ function Write-ScriptLog([string]$Message) {
 }
 
 function Acquire-ScriptLock([string]$Operation) {
-    $script:ScriptLockPath = Join-Path $env:TEMP "mc-server-$Operation.lock"
+    # $env:TEMP is Windows-only; fall back to TMPDIR//tmp so pwsh on Linux works too.
+    $tmpRoot = if ($env:TEMP) { $env:TEMP } elseif ($env:TMPDIR) { $env:TMPDIR } else { "/tmp" }
+    $script:ScriptLockPath = Join-Path $tmpRoot "mc-server-$Operation.lock"
     if (Test-Path $script:ScriptLockPath) {
         # PowerShell traps don't fire on `exit`, so a previous run can leave a
         # stale lock. Treat a lock whose recorded pid no longer exists as stale.

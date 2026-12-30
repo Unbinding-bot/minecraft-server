@@ -5,6 +5,10 @@ param(
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
+# The engines are Windows scripts and use $env:TEMP directly. When the suite
+# runs under pwsh on Linux/macOS, give them a real temp dir.
+if (-not $env:TEMP) { $env:TEMP = if ($env:TMPDIR) { $env:TMPDIR } else { "/tmp" } }
+
 # Repo layout: <root>/tests/ (this file), engines in <root>/lib/, launchers in
 # <root>/windows/, config in <root>/config/. Fixtures mirror that tree.
 $testsDir   = $PSScriptRoot
@@ -58,9 +62,11 @@ function Test-Step([string]$Name, [scriptblock]$Test) {
     }
 }
 
-# Build a <root>/lib + config + rclone + server/world fixture under $env:TEMP.
+# Build a <root>/lib + config + rclone + server/world fixture under the temp dir.
+# $env:TEMP is Windows-only; TMPDIR/"/tmp" cover Linux/macOS.
+$tmpRoot = if ($env:TEMP) { $env:TEMP } elseif ($env:TMPDIR) { $env:TMPDIR } else { "/tmp" }
 function New-EngineFixture([string]$Tag) {
-    $fx = Join-Path $env:TEMP ("mc-engine-$Tag-" + [guid]::NewGuid().ToString("N"))
+    $fx = Join-Path $tmpRoot ("mc-engine-$Tag-" + [guid]::NewGuid().ToString("N"))
     $libSub  = New-Item -ItemType Directory -Path (Join-Path $fx "lib") -Force
     $confSub = New-Item -ItemType Directory -Path (Join-Path $fx "config") -Force
     New-Item -ItemType Directory -Path (Join-Path $fx "rclone") -Force | Out-Null
@@ -104,8 +110,30 @@ function Install-RcloneStub([string]$Dir) {
     if (-not (Test-Path $candidate)) { New-Item -ItemType Directory -Path $candidate -Force | Out-Null }
     $exe = Join-Path $candidate "rclone.exe"
     if ($PSVersionTable.PSEdition -eq "Core") {
-        # pwsh can emit a native exe straight from C#.
-        Add-Type -TypeDefinition $src -OutputAssembly $exe -OutputType ConsoleApplication
+        if ($env:OS -eq "Windows_NT" -or $IsWindows) {
+            # pwsh on Windows can emit a native exe straight from C#.
+            Add-Type -TypeDefinition $src -OutputAssembly $exe -OutputType ConsoleApplication
+        }
+        else {
+            # pwsh on Linux/macOS cannot emit executables; a shebang script
+            # named rclone.exe works, since & runs it through the shell.
+            $bash = @'
+#!/usr/bin/env bash
+exit_code="${RCLONE_STUB_EXIT:-0}"
+case "$1" in
+  listremotes) echo "gdrive:"; exit 0 ;;
+  lsf) echo "2026-01-01_12-00/"; exit 0 ;;
+esac
+prev=""
+for arg in "$@"; do
+  if [[ "$prev" == "--combined" ]]; then printf '* world/level.dat\n- oldsave.dat\n' > "$arg"; fi
+  prev="$arg"
+done
+exit "$exit_code"
+'@
+            [IO.File]::WriteAllText($exe, $bash, [System.Text.UTF8Encoding]::new($false))
+            & chmod +x $exe
+        }
     }
     else {
         # PowerShell 5.1: Add-Type only emits assemblies (.dll). Use the
@@ -209,29 +237,17 @@ Test-Step "Config validation rejects bad values" {
     }
 }
 
-Test-Step "Required server data is guarded" {
+Test-Step "Engines sync the whole server root" {
     foreach ($script in @("backup.ps1","autosync.ps1","sync.ps1","restore.ps1")) {
-        $fx = New-EngineFixture "guard"
-        try {
-            $libSub = Join-Path $fx "lib"
-            Copy-Item (Join-Path $libDir $script) (Join-Path $libSub $script) -Force
-            Install-RcloneStub $fx   # so the engine never tries to download rclone
-            Remove-Item (Join-Path $fx "server") -Recurse -Force
-
-            $arguments = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                (Join-Path $libSub $script))
-            if ($script -eq "backup.ps1") {
-                $arguments += @("-Mode", "final")
-            }
-            $errFile = Join-Path $fx "err.txt"
-            $process = Start-Process -FilePath $psExe -ArgumentList $arguments `
-                -Wait -PassThru -WindowStyle Hidden -RedirectStandardError $errFile
-            if ($process.ExitCode -eq 0) {
-                throw "$script did not reject a missing server folder"
-            }
+        $content = Get-Content (Join-Path $libDir $script) -Raw
+        if ($content -notmatch '\$src\s*=\s*\$Root') {
+            throw "$script does not scope the sync to the whole root"
         }
-        finally {
-            Remove-Item $fx -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    foreach ($script in @("backup.sh","autosync.sh","sync.sh","restore.sh")) {
+        $content = Get-Content (Join-Path $linuxDir $script) -Raw
+        if ($content -match 'server_path') {
+            throw "$script still scopes the sync via server_path"
         }
     }
 }
@@ -294,11 +310,11 @@ Test-Step "Preflight and status tools are present" {
     }
 }
 
-Test-Step "No scripts silently fallback to the repository root" {
+Test-Step "No engines silently narrow the sync to server/" {
     foreach ($file in @("backup.ps1","autosync.ps1","sync.ps1","restore.ps1")) {
         $content = Get-Content (Join-Path $libDir $file) -Raw
-        if ($content -match 'return\s+"\."') {
-            throw "$file still returns repository root as server path"
+        if ($content -match 'Get-ServerPath') {
+            throw "$file still narrows the sync scope with Get-ServerPath"
         }
     }
 }
@@ -393,7 +409,7 @@ Test-Step "Restore diff view treats rclone exit 1 as differences" {
         $env:RCLONE_STUB_EXIT = "1"  # differences found - must render the diff view
         $null = Start-Process -FilePath $psExe -ArgumentList @(
             "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $libSub "restore.ps1")
-        ) -Wait -PassThru -WindowStyle Hidden -RedirectStandardInput $inFile -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+        ) -Wait -PassThru -RedirectStandardInput $inFile -RedirectStandardOutput $outFile -RedirectStandardError $errFile
 
         $output = (Get-Content $outFile -Raw) + (Get-Content $errFile -Raw)
         if ($output -notmatch "Files that DIFFER") {
@@ -427,7 +443,7 @@ Test-Step "Restore diff view surfaces real rclone errors" {
         $env:RCLONE_STUB_EXIT = "3"  # a real rclone error
         $null = Start-Process -FilePath $psExe -ArgumentList @(
             "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $libSub "restore.ps1")
-        ) -Wait -PassThru -WindowStyle Hidden -RedirectStandardInput $inFile -RedirectStandardOutput $outFile -RedirectStandardError $errFile
+        ) -Wait -PassThru -RedirectStandardInput $inFile -RedirectStandardOutput $outFile -RedirectStandardError $errFile
 
         $output = (Get-Content $outFile -Raw) + (Get-Content $errFile -Raw)
         if ($output -notmatch "Could not compare") {

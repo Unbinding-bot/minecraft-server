@@ -3,7 +3,7 @@ set -e
 cd "$(dirname "$0")"
 
 source ./sync-config.sh
-SRC=$(server_path) || exit 1
+SRC="$ROOT"   # whole server folder: worlds, configs, scripts
 acquire_lock restore || exit 1
 trap 'log_event "restore script exited"; release_lock' EXIT
 
@@ -45,7 +45,7 @@ show_diffs() {
   local REMOTE_PATH="$1"
   local LABEL="$2"
   local SRC
-  SRC=$(server_path)
+  SRC="$ROOT"
 
   echo ""
   echo "Comparing local ↔ $LABEL  (this may take a moment)..."
@@ -249,7 +249,7 @@ elif [[ "$ACTION" == "2" ]]; then
     fi
   fi
 
-  SRC=$(server_path)
+  SRC="$ROOT"
   echo "Restoring..."
   "$RCLONE_BIN" copy "$REMOTE_PATH" "$SRC" "${EXCLUDES[@]}" --create-empty-src-dirs -P --stats-one-line
   echo "SUCCESS! Restored from $LABEL"

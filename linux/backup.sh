@@ -10,7 +10,7 @@ if [[ "$MODE" != "loop" && "$MODE" != "final" && "$MODE" != "checkpoint" ]]; the
 fi
 
 source ./sync-config.sh
-SRC=$(server_path) || exit 1
+SRC="$ROOT"   # whole server folder: worlds, configs, scripts
 acquire_lock backup || exit 1
 trap 'log_event "backup script exited"; release_lock' EXIT
 
@@ -66,8 +66,8 @@ create_checkpoint() {
   test_rclone_config
   remove_session_lock
 
-  SRC=$(server_path)
-  if [[ ! -d "$SRC/world" ]]; then
+  SRC="$ROOT"
+  if [[ ! -d "$ROOT/server/world" ]]; then
     echo "[Backup] No world folder – skipping checkpoint."
     return
   fi
@@ -107,8 +107,8 @@ sync_current() {
   test_rclone_config
   remove_session_lock
 
-  SRC=$(server_path)
-  if [[ ! -d "$SRC/world" ]]; then
+  SRC="$ROOT"
+  if [[ ! -d "$ROOT/server/world" ]]; then
     echo "[Final] No world folder – skipping."
     return
   fi
