@@ -112,17 +112,29 @@ echo        into %ROOT%\playit\ and re-run start.bat.
 pause
 exit /b 1
 :playit_start
-:: Windows playit v2 is service-mode: it reads the secret from a fixed path
-:: ("playit secret-path"), not --secret-path. Install our secret there, then
-:: run the daemon with stdout logging ("-s"), output captured to a log file.
+:: Windows playit v2 reads secret from a fixed path ("playit secret-path").
+:: Install our secret there (overwrite any claim-generated one), then run
+:: the daemon with stdout logging ("-s") captured to %TEMP%\playit.log.
 set "PSECRET="
 for /f "usebackq delims=" %%P in (`cmd /c ""%ROOT%\playit\playit.exe" secret-path" 2^>nul`) do if not defined PSECRET set "PSECRET=%%P"
-if defined PSECRET (
-    echo [playit] Secret path: !PSECRET!
-    copy /y "%ROOT%\playit\playit.toml" "!PSECRET!" >nul 2>&1
+if not defined PSECRET (
+    echo [playit] ERROR: could not determine secret path
+    goto playit_done
 )
-if defined PSECRET if exist "!PSECRET!" goto playit_run
-echo [playit] WARNING: could not install secret - tunnel may not connect ^(check %TEMP%\playit.log^).
+:: Trim trailing whitespace from PSECRET
+set "PSECRET=!PSECRET: =!"
+echo [playit] Secret path: !PSECRET!
+if not exist "!PSECRET!" (
+    :: Ensure parent directory exists
+    for %%D in ("!PSECRET!") do set "PSECRETDIR=%%~dpD"
+    if not exist "!PSECRETDIR!" mkdir "!PSECRETDIR!" 2>nul
+)
+copy /y "%ROOT%\playit\playit.toml" "!PSECRET!" 2>&1
+if not exist "!PSECRET!" (
+    echo [playit] ERROR: failed to copy playit.toml to !PSECRET!
+    goto playit_done
+)
+echo [playit] Secret installed.
 :playit_run
 wscript //nologo "%TEMP%\run_hidden.vbs" "cmd /c """"%ROOT%\playit\playit.exe"" -s > ""%TEMP%\playit.log"" 2>&1"""
 echo [playit] Started portable tunnel silently in the background ^(log: %TEMP%\playit.log^).
