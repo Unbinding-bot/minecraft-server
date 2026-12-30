@@ -112,8 +112,20 @@ echo        into %ROOT%\playit\ and re-run start.bat.
 pause
 exit /b 1
 :playit_start
-wscript //nologo "%TEMP%\run_hidden.vbs" """%ROOT%\playit\playit.exe"" --secret-path ""%ROOT%\playit\playit.toml"" --socket-path ""%TEMP%\playit_mc.sock"""
-echo [playit] Started portable tunnel silently in the background.
+:: Windows playit v2 is service-mode: it reads the secret from a fixed path
+:: ("playit secret-path"), not --secret-path. Install our secret there, then
+:: run the daemon with stdout logging ("-s"), output captured to a log file.
+set "PSECRET="
+for /f "usebackq delims=" %%P in (`cmd /c ""%ROOT%\playit\playit.exe" secret-path" 2^>nul`) do if not defined PSECRET set "PSECRET=%%P"
+if defined PSECRET (
+    echo [playit] Secret path: !PSECRET!
+    if not exist "!PSECRET!" copy /y "%ROOT%\playit\playit.toml" "!PSECRET!" >nul 2>&1
+)
+if defined PSECRET if exist "!PSECRET!" goto playit_run
+echo [playit] WARNING: could not install secret - tunnel may not connect ^(check %TEMP%\playit.log^).
+:playit_run
+wscript //nologo "%TEMP%\run_hidden.vbs" "cmd /c """"%ROOT%\playit\playit.exe"" -s > ""%TEMP%\playit.log"" 2>&1"""
+echo [playit] Started portable tunnel silently in the background ^(log: %TEMP%\playit.log^).
 :playit_done
 
 :: Cloudflare / squaremap (optional; auto-download if missing)
