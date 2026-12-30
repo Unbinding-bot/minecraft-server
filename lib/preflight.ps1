@@ -15,7 +15,12 @@ Check "World folder: server/world" (Test-Path (Join-Path $serverPath "world") -P
 $java = Get-Command java -ErrorAction SilentlyContinue
 $java21 = $false
 if ($java) {
-    $javaOutput = (& java -version 2>&1 | Out-String)
+    # java -version writes to stderr; under PS 5.1 with EAP=Stop that redirect
+    # surfaces as a terminating NativeCommandError. Judge by output text only.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try { $javaOutput = (& java -version 2>&1 | Out-String) } catch { $javaOutput = "" }
+    finally { $ErrorActionPreference = $prevEap }
     $java21 = $javaOutput -match 'version "21'
 }
 Check "Java 21 available" $java21
