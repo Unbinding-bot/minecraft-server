@@ -115,6 +115,25 @@ fi
 
 # Cloudflare / squaremap (data folder at $ROOT/cloudflared)
 CF_PID=""
+if [[ ! -f "$ROOT/cloudflared/cloudflared" ]]; then
+  echo "[cloudflared] Not found -- downloading (squaremap live-map tunnel)..."
+  case "$(uname -m)" in
+    x86_64)  CFARCH="amd64" ;;
+    aarch64) CFARCH="arm64" ;;
+    *)       CFARCH="" ;;
+  esac
+  if [[ -n "${CFARCH:-}" ]]; then
+    mkdir -p "$ROOT/cloudflared"
+    if curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${CFARCH}" \
+         -o "$ROOT/cloudflared/cloudflared" \
+      && chmod +x "$ROOT/cloudflared/cloudflared"; then
+      :
+    else
+      rm -f "$ROOT/cloudflared/cloudflared"
+      echo "[cloudflared] Download failed - continuing without the live-map URL."
+    fi
+  fi
+fi
 if [[ -f "$ROOT/cloudflared/cloudflared" ]]; then
   chmod +x "$ROOT/cloudflared/cloudflared" 2>/dev/null || true
   rm -f /tmp/cf_map.log
