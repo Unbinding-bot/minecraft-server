@@ -91,41 +91,34 @@ if "%CHECKPOINTS_ENABLED%"=="true" if exist "%ROOT%\lib\backup.ps1" (
     echo [Backup] Checkpoint loop started (every %INTERVAL_MIN% min, keep last %RETENTION%).
 )
 
-:: Playit
-if exist "%ROOT%\playit\playit.toml" if not exist "%ROOT%\playit\playit.exe" (
-    echo [playit] playit.exe not found -- downloading...
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "New-Item -ItemType Directory -Path '%ROOT%\playit' -Force | Out-Null; try { Invoke-WebRequest -Uri 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-windows-x86_64.exe' -OutFile '%ROOT%\playit\playit.exe' -UseBasicParsing } catch { curl.exe -fsSL 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-windows-x86_64.exe' -o '%ROOT%\playit\playit.exe' }" >nul 2>&1
-    if not exist "%ROOT%\playit\playit.exe" (
-        echo ERROR: Failed to download playit.exe. Get it from https://playit.gg/download
-        echo        into %ROOT%\playit\ and re-run start.bat.
-        pause
-        exit /b 1
-    )
-    echo [playit] Downloaded.
-)
-if exist "%ROOT%\playit\playit.exe" if exist "%ROOT%\playit\playit.toml" (
-    wscript //nologo "%TEMP%\run_hidden.vbs" """%ROOT%\playit\playit.exe"" --secret-path ""%ROOT%\playit\playit.toml"" --socket-path ""%TEMP%\playit_mc.sock"""
-    echo [playit] Started portable tunnel silently in the background.
-)
+:: Playit (goto-flow: paren blocks + PowerShell inside them crash cmd.exe)
+if not exist "%ROOT%\playit\playit.toml" goto playit_done
+if exist "%ROOT%\playit\playit.exe" goto playit_start
+echo [playit] playit.exe not found -- downloading...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "New-Item -ItemType Directory -Path '%ROOT%\playit' -Force | Out-Null; try { Invoke-WebRequest -Uri 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-windows-x86_64.exe' -OutFile '%ROOT%\playit\playit.exe' -UseBasicParsing } catch { curl.exe -fsSL 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-windows-x86_64.exe' -o '%ROOT%\playit\playit.exe' }" >nul 2>&1
+if exist "%ROOT%\playit\playit.exe" goto playit_start
+echo ERROR: Failed to download playit.exe. Get it from https://playit.gg/download
+echo        into %ROOT%\playit\ and re-run start.bat.
+pause
+exit /b 1
+:playit_start
+wscript //nologo "%TEMP%\run_hidden.vbs" """%ROOT%\playit\playit.exe"" --secret-path ""%ROOT%\playit\playit.toml"" --socket-path ""%TEMP%\playit_mc.sock"""
+echo [playit] Started portable tunnel silently in the background.
+:playit_done
 
-:: Cloudflare / squaremap
-if exist "%ROOT%\cloudflared\cloudflared.exe" (
-    del /f /q "%TEMP%\cf_map.log" >nul 2>nul
-    wscript //nologo "%TEMP%\run_hidden.vbs" "cmd /c """"%ROOT%\cloudflared\cloudflared.exe"" tunnel --url http://localhost:!MAP_PORT! > ""%TEMP%\cf_map.log"" 2>&1"""
-    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
-      "$log = Join-Path $env:TEMP 'cf_map.log'; " ^
-      "for ($i=0; $i -lt 30; $i++) { " ^
-      "  Start-Sleep -Seconds 1; " ^
-      "  if (Test-Path $log) { " ^
-      "    $m = Select-String -Path $log -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' | Select-Object -First 1; " ^
-      "    if ($m) { " ^
-      "      $u = $m.Matches[0].Value; " ^
-      "      Write-Host ('[squaremap] Live map URL: ' + $u) -ForegroundColor Green; " ^
-      "      break " ^
-      "    } " ^
-      "  } " ^
-      "}"
-)
+:: Cloudflare / squaremap (optional; auto-download if missing)
+if exist "%ROOT%\cloudflared\cloudflared.exe" goto cf_start
+echo [cloudflared] Not found -- downloading (squaremap live-map tunnel)...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "New-Item -ItemType Directory -Path '%ROOT%\cloudflared' -Force | Out-Null; try { Invoke-WebRequest -Uri 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe' -OutFile '%ROOT%\cloudflared\cloudflared.exe' -UseBasicParsing } catch { curl.exe -fsSL 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe' -o '%ROOT%\cloudflared\cloudflared.exe' }" >nul 2>&1
+if exist "%ROOT%\cloudflared\cloudflared.exe" goto cf_start
+echo [cloudflared] Download failed - continuing without the live-map URL.
+goto cf_done
+:cf_start
+del /f /q "%TEMP%\cf_map.log" >nul 2>nul
+
+wscript //nologo "%TEMP%\run_hidden.vbs" "cmd /c """"%ROOT%\cloudflared\cloudflared.exe"" tunnel --url http://localhost:!MAP_PORT! > ""%TEMP%\cf_map.log"" 2>&1"""
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$log = Join-Path $env:TEMP 'cf_map.log'; for ($i=0; $i -lt 30; $i++) { Start-Sleep -Seconds 1; if (Test-Path $log) { $m = Select-String -Path $log -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' | Select-Object -First 1; if ($m) { Write-Host ('[squaremap] Live map URL: ' + $m.Matches[0].Value) -ForegroundColor Green; break } } }"
+:cf_done
 
 del /f /q "%TEMP%\run_hidden.vbs" >nul 2>nul
 
