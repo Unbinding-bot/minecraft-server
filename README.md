@@ -12,18 +12,13 @@ playit executables), logs, caches and secrets (`gdrive.env`) are excluded.
 Quickest path - run the bootstrap script (no git needed):
 
 ```bash
-# Linux - the repo is PRIVATE, so anonymous downloads fail. Download the
-# zip from GitHub in a browser (Code -> Download ZIP), then run the setup
-# script from an existing copy with:
-bash setup-linux.sh -z minecraft-server-main.zip   # creates ./mc-server
-# (or set GITHUB_TOKEN to have it download the zip itself)
+curl -fsSL https://raw.githubusercontent.com/Unbinding-bot/minecraft-server/main/setup-linux.sh -o setup-linux.sh
+bash setup-linux.sh            # creates ./mc-server
 ```
 
 ```powershell
-# Windows - the repo is PRIVATE, so anonymous downloads fail. Download the
-# zip from GitHub in a browser (Code -> Download ZIP), then either run the
-# setup script from an existing copy, or unpack the zip as mc-server yourself.
-powershell -NoProfile -ExecutionPolicy Bypass -File setup-windows.ps1 -Zip minecraft-server-main.zip
+curl.exe -fsSL https://raw.githubusercontent.com/Unbinding-bot/minecraft-server/main/setup-windows.ps1 -o setup-windows.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File setup-windows.ps1   # creates .\mc-server
 ```
 
 Or by hand:
@@ -31,7 +26,10 @@ Or by hand:
 1. **Get the scripts.** Either `git clone
    https://github.com/Unbinding-bot/minecraft-server.git mc-server` or
    download the zip from GitHub and unpack it as your `mc-server` folder.
-   The folder IS the server folder - everything lives inside it.
+   The folder IS the server folder - everything lives inside it. (If you
+   ever make the repo private again, anonymous downloads stop working:
+   download the zip in a browser instead and run the setup script with
+   `-z <zip>` / `-Zip <zip>`.)
 
 2. **rclone setup** (one-time per machine). The sync engines download the
    portable rclone *binary* into `mc-server/rclone/` automatically, but the
