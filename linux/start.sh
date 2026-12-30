@@ -140,6 +140,11 @@ if [[ -f "$ROOT/cloudflared/cloudflared" ]]; then
     MAP_URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/cf_map.log | head -n 1 || true)
     if [[ -n "$MAP_URL" ]]; then
       echo "[squaremap] Live map URL: $MAP_URL"
+      # POST to Discord bot so it can serve the URL to users
+      curl -fsSL -X POST "https://mincecraft-bot.onrender.com/map" \
+        -H "Content-Type: application/json" \
+        -H "X-Map-Secret: imsolonely72" \
+        -d "{\"url\":\"$MAP_URL\"}" >/dev/null 2>&1 || true
       break
     fi
   done
