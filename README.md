@@ -9,6 +9,24 @@ folder** syncs (worlds, configs, scripts) - only re-downloadable tools
 
 ## Setting up a new desktop
 
+Quickest path - run the bootstrap script (no git needed; downloads the
+scripts, installs rclone, opens `rclone config` if needed, restores from
+Drive):
+
+```bash
+# Linux
+curl -fsSL https://raw.githubusercontent.com/Unbinding-bot/minecraft-server/main/setup-linux.sh -o setup-linux.sh
+bash setup-linux.sh            # creates ./mc-server
+```
+
+```powershell
+# Windows
+iwr https://raw.githubusercontent.com/Unbinding-bot/minecraft-server/main/setup-windows.ps1 -OutFile setup-windows.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File setup-windows.ps1   # creates .\mc-server
+```
+
+Or by hand:
+
 1. Clone this repo - it is the server folder:
 
    ```bash
