@@ -24,8 +24,8 @@ for /f "usebackq tokens=1,* delims==" %%A in (`powershell -NoProfile -ExecutionP
 
 :: Optional quick autosync check on start (comment out if you don't want it)
 if "%AUTOSYNC_ENABLED%"=="true" if exist "%ROOT%\lib\autosync.ps1" (
-    echo [Start] Auto-sync enabled. Run now? (y/N, auto-runs in 5s, Ctrl+C to skip)
-    choice /c YN /t 5 /d N /n >nul
+    echo [Start] Auto-sync enabled. Run now? (Y/n, auto-runs in 5s, Ctrl+C to skip)
+    choice /c YN /t 5 /d Y /n >nul
     if errorlevel 2 (
         echo [Start] Skipped.
     ) else (
