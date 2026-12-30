@@ -1,4 +1,4 @@
-﻿. (Join-Path $PSScriptRoot "sync-config.ps1")   # defines $Root
+. (Join-Path $PSScriptRoot "sync-config.ps1")   # defines $Root
 Set-Location $Root
 $src = Get-ServerPath
 

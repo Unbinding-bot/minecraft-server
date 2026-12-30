@@ -1,4 +1,4 @@
-﻿param([string]$Choice)
+param([string]$Choice)
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "sync-config.ps1")   # defines $Root

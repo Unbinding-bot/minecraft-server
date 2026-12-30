@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
 # Absolute paths to the engine - they must exist regardless of where the task runs.
 $backupEngine  = Join-Path $PSScriptRoot "backup.ps1"

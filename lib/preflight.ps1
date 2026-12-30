@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "sync-config.ps1")   # defines $Root
 Set-Location $Root
 

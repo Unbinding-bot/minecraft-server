@@ -1,4 +1,4 @@
-﻿.last_sync
+.last_sync
 autosync.bat
 autosync.ps1
 autosync.sh
