@@ -3,15 +3,13 @@
 Fabric Minecraft server with Google Drive sync, checkpoints and restore.
 Layout: `linux/` and `lib/` are the sync engines, `windows/` the batch
 launchers, `config/sync.conf` the shared settings. The **whole server
-folder** syncs (worlds, configs, scripts) - only re-downloadable tools
-(`rclone/`, `runtime/`, `playit/`, `cloudflared/`), logs, caches and
-`gdrive.env` are excluded.
+folder** syncs (worlds, configs, scripts, the playit tunnel identity) -
+only re-downloadable binaries (`rclone/`, `runtime/`, `cloudflared/`,
+playit executables), logs, caches and secrets (`gdrive.env`) are excluded.
 
 ## Setting up a new desktop
 
-Quickest path - run the bootstrap script (no git needed; downloads the
-scripts, installs rclone, opens `rclone config` if needed, restores from
-Drive):
+Quickest path - run the bootstrap script (no git needed):
 
 ```bash
 # Linux
@@ -27,20 +25,30 @@ powershell -NoProfile -ExecutionPolicy Bypass -File setup-windows.ps1   # create
 
 Or by hand:
 
-1. Clone this repo - it is the server folder:
+1. **Get the scripts.** Either `git clone
+   https://github.com/Unbinding-bot/minecraft-server.git mc-server` or
+   download the zip from GitHub and unpack it as your `mc-server` folder.
+   The folder IS the server folder - everything lives inside it.
 
-   ```bash
-   git clone https://github.com/Unbinding-bot/minecraft-server.git mc-server
-   ```
+2. **rclone setup** (one-time per machine). The sync engines download the
+   portable rclone *binary* into `mc-server/rclone/` automatically, but the
+   *remote* - the named connection to your Google Drive, including its
+   OAuth token - is per-user config stored OUTSIDE the repo, in
+   `~/.config/rclone/rclone.conf` (Linux) or `%APPDATA%\rclone\rclone.conf`
+   (Windows). Two ways to get it:
 
-2. Give it the rclone remote. The `gdrive:` remote (with its OAuth token)
-   is NOT in the repo - it lives in `~/.config/rclone/rclone.conf`
-   (Windows: `%APPDATA%\rclone\rclone.conf`). Either copy that file from a
-   working machine, or create the remote once:
+   - **Copy it from a machine that already works** (simplest, no browser):
+     copy that file to the same path on the new machine.
+   - **Create it fresh**: run `mc-server/rclone/rclone config` (or any
+     installed rclone), choose `n` for new remote, name it **exactly**
+     `gdrive`, pick Google Drive, accept the defaults, and complete the
+     browser sign-in. The remote name matters - `config/sync.conf` sets
+     `remote_base=gdrive:mc-server` and the engines verify this remote
+     exists before doing anything.
 
-   ```bash
-   rclone config        # create a Google Drive remote named exactly: gdrive
-   ```
+   The token in `rclone.conf` is what grants Drive access; the
+   `gdrive.env` file inside the repo folder is separate and excluded from
+   sync on purpose.
 
 3. **Pull before you push.** A fresh clone timestamps every file "now", so
    `autosync` would decide local-is-newer and offer to push the bare repo
@@ -54,30 +62,63 @@ Or by hand:
    (Windows: `.\lib\restore.ps1 -Backup current -Action restore`)
 
    This downloads everything from `gdrive:mc-server/current` - world,
-   configs and scripts - and overwrites the freshly cloned files. After
-   this first pull, local timestamps come from Drive and `autosync` works
-   normally.
+   configs, scripts, `playit.toml` - and overwrites the freshly cloned
+   files. After this first pull, local timestamps come from Drive and
+   `autosync` behaves.
 
-4. Start the server. First start re-downloads Java, playit and cloudflared
-   into `runtime/` etc. automatically (those dirs are excluded from sync):
+4. **Start the server** (first start downloads Java, playit and cloudflared
+   automatically into `runtime/` etc. - those dirs are excluded from sync):
 
    ```bash
    ./linux/start.sh                     # or windows\start.bat
    ./linux/start-nobackup.sh            # no checkpoints / final sync
    ```
 
-## Daily use
+`playit.toml` syncs with everything else, so the tunnel comes back with
+the same address on any machine. If it is your first ever machine (no
+Drive backup yet), delete `playit.toml` and run playit once to claim a
+new tunnel.
 
-| Task | Linux | Windows |
-|---|---|---|
-| Auto-sync (compare, pull or push) | `./linux/autosync.sh` | `windows\autosync.bat` |
-| Manual sync menu | `./linux/sync.sh` | `windows\sync.bat` |
-| Checkpoints (loop / now / final) | `./linux/backup.sh loop` | `windows\autosync.bat` |
-| Restore from backup | `./linux/restore.sh` | `windows\restore.bat` |
-| Status | `./linux/status.sh` | `windows\status.bat` |
-| Preflight check | `./linux/preflight.sh` | `windows\preflight.bat` |
+## The scripts
 
-Settings live in `config/sync.conf` (remote name, backup interval,
-retention, RAM, map port). Run the test suites with
-`tests/test-scripts.sh` (also runs the Windows suite under pwsh when
-available).
+### Launchers
+| Script | What it does |
+|---|---|
+| `linux/start.sh` / `windows/start.bat` | Full start: quick autosync check, RAM prompt, checkpoint loop in background, Java 21 auto-download, playit + squaremap tunnels, graceful stop with final-sync prompt. |
+| `linux/start-nobackup.sh` / `windows/start-nobackup.bat` | Same, but forces autosync, checkpoints and final sync OFF. Use when a big upload is in flight or you just don't want Drive touched. |
+| `linux/kill_server.sh` / `windows/kill_server.bat` | Kill the java server and its helper processes; removes `session.lock` only after confirming the server is dead. |
+
+### Sync engines (Linux in `linux/`, Windows in `lib/`)
+| Script | What it does |
+|---|---|
+| `autosync` | Non-interactive compare: newest local vs newest remote file. Whichever side is newer wins; pull runs rclone sync into the server, push runs a `--dry-run` preview then a real push. Takes a lock so it never overlaps itself. Run by schedulers/cron and by `start.sh` at launch. |
+| `backup` | Checkpoint system. `backup.sh loop` snapshots the world to `gdrive:mc-server/checkpoints/` every `backup.interval_minutes`, keeping `backup.retention_count` of them; `final` uploads the whole folder to `current/` and verifies it. |
+| `sync` | Interactive menu: pick upload, download, or diff view. Upload runs `--dry-run` first, shows you what would change, then asks before the real sync. |
+| `restore` | Interactive (or fully scripted) restore: lists `current/` + checkpoints, shows what differs, then syncs the chosen backup DOWN into the local folder. This is the "new machine" or "world got corrupted" tool. |
+
+### Utilities
+| Script | What it does |
+|---|---|
+| `status` | One-screen status: server running, session.lock state, world size, disk space, last log lines. |
+| `preflight` | Pre-flight check: config valid, rclone present, remote reachable, playit/cloudflared files where expected. Run this after setup if anything feels off. |
+| `schedule` | Installs/removes the cron (Linux) or scheduled task (Windows) entry that runs `autosync` periodically. |
+
+### Setup
+| Script | What it does |
+|---|---|
+| `setup-linux.sh` / `setup-windows.ps1` | New-desktop bootstrap, no git needed: downloads this repo as a zip, installs portable rclone, opens `rclone config` if the `gdrive` remote is missing, then runs the restore-first pull. Target folder defaults to `./mc-server` next to wherever you run it. |
+
+## Configuration
+
+`config/sync.conf` is read by everything:
+
+- `remote_base` - the rclone remote + folder (`gdrive:mc-server`). The
+  remote part must match what you created in `rclone config`.
+- `backup.interval_minutes`, `backup.retention_count` - checkpoint loop.
+- `startup.default_ram_gb`, `startup.autosync`, `startup.checkpoint_loop`,
+  `startup.final_sync_prompt` - launcher defaults.
+- `map.web_port` - squaremap web port.
+- `exclude=...` lines - rclone patterns for what never syncs.
+
+Run the test suites with `tests/test-scripts.sh` (also runs the Windows
+suite under pwsh when available).

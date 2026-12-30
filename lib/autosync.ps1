@@ -52,7 +52,7 @@ function Get-NewestModTime([string]$Path, [bool]$IsRemote) {
     }
     else {
         $files = Get-ChildItem $Path -Recurse -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.FullName -notmatch '\\(rclone|runtime|playit|cloudflared|logs|cache|libraries|\.fabric|crash-reports)\\' }
+            Where-Object { $_.FullName -notmatch '\\(rclone|runtime|cloudflared|logs|cache|libraries|\.fabric|crash-reports)\\' }
         if (-not $files) { return $null }
         # UTC: remote side is UTC; mixing local-time ticks with UTC ticks
         # skews the comparison by the timezone offset.

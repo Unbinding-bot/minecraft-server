@@ -183,8 +183,8 @@ Test-Step "Shared config parses and validates" {
         throw "Unexpected remote_base"
     }
     $excludeCount = @($Excludes | Where-Object { $_ -eq "--exclude" }).Count
-    if ($excludeCount -ne 16) {
-        throw "Expected 16 exclude rules, found $excludeCount"
+    if ($excludeCount -ne 18) {
+        throw "Expected 18 exclude rules, found $excludeCount"
     }
     if ((Get-ConfigInt "backup.interval_minutes" 10) -ne 10) {
         throw "Unexpected backup.interval_minutes"

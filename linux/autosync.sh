@@ -45,7 +45,7 @@ newest_local() {
   # `|| true`: head -n1 exits early and SIGPIPEs sort (141) on big trees;
   # pipefail would otherwise kill the whole script after the banner.
   find "$ROOT" -type f \
-    ! -path "*/rclone/*" ! -path "*/runtime/*" ! -path "*/playit/*" \
+    ! -path "*/rclone/*" ! -path "*/runtime/*" \
     ! -path "*/cloudflared/*" ! -path "*/logs/*" ! -path "*/cache/*" \
     ! -path "*/libraries/*" ! -path "*/.fabric/*" ! -path "*/crash-reports/*" \
     -printf '%T@\n' 2>/dev/null | LC_ALL=C sort -nr | head -n1 || true

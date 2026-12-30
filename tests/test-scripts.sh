@@ -35,7 +35,7 @@ make_fixture() {
 echo "[test] Shared config"
 ( cd "$LINUX" && source ./sync-config.sh
   test "${SYNC_CONFIG[remote_base]}" = "gdrive:mc-server"
-  test "${#EXCLUDES[@]}" -eq 32
+  test "${#EXCLUDES[@]}" -eq 36
   test "$(int_setting backup.interval_minutes 10)" = "10"
   test "$(int_setting backup.retention_count 3)" = "3"
   test "$(int_setting startup.default_ram_gb 4)" = "4"
