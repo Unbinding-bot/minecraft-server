@@ -93,6 +93,16 @@ if "%CHECKPOINTS_ENABLED%"=="true" if exist "%ROOT%\lib\backup.ps1" (
 
 :: Playit (goto-flow: paren blocks + PowerShell inside them crash cmd.exe)
 if not exist "%ROOT%\playit\playit.toml" goto playit_done
+:: Old playit builds lack --secret-path: probe --help, replace if too old
+set "PLAYIT_OLD=0"
+if exist "%ROOT%\playit\playit.exe" (
+    "%ROOT%\playit\playit.exe" --help 2>&1 | findstr /C:"--secret-path" >nul
+    if errorlevel 1 set "PLAYIT_OLD=1"
+)
+if "%PLAYIT_OLD%"=="1" (
+    echo [playit] Old playit.exe found - no --secret-path support - replacing with v2.1.1...
+    del /f /q "%ROOT%\playit\playit.exe" >nul 2>&1
+)
 if exist "%ROOT%\playit\playit.exe" goto playit_start
 echo [playit] playit.exe not found -- downloading...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "New-Item -ItemType Directory -Path '%ROOT%\playit' -Force | Out-Null; try { Invoke-WebRequest -Uri 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-windows-x86_64.exe' -OutFile '%ROOT%\playit\playit.exe' -UseBasicParsing } catch { curl.exe -fsSL 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-windows-x86_64.exe' -o '%ROOT%\playit\playit.exe' }" >nul 2>&1
