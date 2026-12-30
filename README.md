@@ -43,11 +43,25 @@ Or by hand:
    - **Copy it from a machine that already works** (simplest, no browser):
      copy that file to the same path on the new machine.
    - **Create it fresh**: run `mc-server/rclone/rclone config` (or any
-     installed rclone), choose `n` for new remote, name it **exactly**
-     `gdrive`, pick Google Drive, accept the defaults, and complete the
-     browser sign-in. The remote name matters - `config/sync.conf` sets
-     `remote_base=gdrive:mc-server` and the engines verify this remote
-     exists before doing anything.
+     installed rclone) and answer exactly like this:
+
+     | Prompt | Answer | Why |
+     |---|---|---|
+     | `n/s/q>` (new remote) | `n` | new connection |
+     | `name>` | `gdrive` | **exactly this, lowercase** - `config/sync.conf` sets `remote_base=gdrive:mc-server` and every engine checks this name exists |
+     | `Storage>` | `drive` | Google Drive |
+     | `client_id>` | *Enter* (empty) | rclone's built-in app ID is fine |
+     | `client_secret>` | *Enter* (empty) | same |
+     | `scope>` | `1` | full read/write - restores download AND backups upload |
+     | `service_account_file>` | *Enter* (empty) | not used |
+     | `Edit advanced config?` | `n` | defaults are right |
+     | `Use auto config?` | `y` | opens a browser for the Google sign-in (headless/SSH boxes: answer `n` and follow the paste-a-URL flow instead) |
+     | browser | sign into the Google account that owns the server Drive | this grants the token |
+     | `Keep this "gdrive" remote?` | `y` | |
+     | `q/s/c>` | `q` | quit config |
+
+     The remote name matters - the engines verify the `gdrive` remote
+     exists before doing anything and refuse to run otherwise.
 
    The token in `rclone.conf` is what grants Drive access; the
    `gdrive.env` file inside the repo folder is separate and excluded from
