@@ -1,4 +1,4 @@
-param(
+﻿param(
     # Backup to use: menu index, 'current', or a checkpoint name (e.g. 2026-01-01_12-00).
     [string]$Backup,
     # Action: 'diffs' | 'restore' | 'cancel'. Omit for interactive menus.

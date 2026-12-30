@@ -1,4 +1,4 @@
-# This file lives in <ROOT>/lib/. ROOT is the live server folder that holds
+﻿# This file lives in <ROOT>/lib/. ROOT is the live server folder that holds
 # server/, rclone/, playit/, cloudflared/, runtime/, logs/ and config/.
 $Root = Split-Path -Parent $PSScriptRoot
 if (-not (Test-Path $Root -PathType Container)) {
