@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
-set "ROOT=%~dp0.."
+for %%R in ("%~dp0..") do set "ROOT=%%~fR"
 title MC Server (Fabric 1.21.1) - rclone
 
 :: Read shared settings from sync.conf (with defaults if missing)
