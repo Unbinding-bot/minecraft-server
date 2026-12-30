@@ -12,15 +12,18 @@ playit executables), logs, caches and secrets (`gdrive.env`) are excluded.
 Quickest path - run the bootstrap script (no git needed):
 
 ```bash
-# Linux
-curl -fsSL https://raw.githubusercontent.com/Unbinding-bot/minecraft-server/main/setup-linux.sh -o setup-linux.sh
-bash setup-linux.sh            # creates ./mc-server
+# Linux - the repo is PRIVATE, so anonymous downloads fail. Download the
+# zip from GitHub in a browser (Code -> Download ZIP), then run the setup
+# script from an existing copy with:
+bash setup-linux.sh -z minecraft-server-main.zip   # creates ./mc-server
+# (or set GITHUB_TOKEN to have it download the zip itself)
 ```
 
 ```powershell
-# Windows
-iwr https://raw.githubusercontent.com/Unbinding-bot/minecraft-server/main/setup-windows.ps1 -OutFile setup-windows.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File setup-windows.ps1   # creates .\mc-server
+# Windows - the repo is PRIVATE, so anonymous downloads fail. Download the
+# zip from GitHub in a browser (Code -> Download ZIP), then either run the
+# setup script from an existing copy, or unpack the zip as mc-server yourself.
+powershell -NoProfile -ExecutionPolicy Bypass -File setup-windows.ps1 -Zip minecraft-server-main.zip
 ```
 
 Or by hand:

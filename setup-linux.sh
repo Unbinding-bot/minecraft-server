@@ -1,15 +1,28 @@
 #!/usr/bin/env bash
 # New-desktop bootstrap (Linux). No git needed.
 #
-#   curl -fsSL <raw-url>/setup-linux.sh -o setup-linux.sh
-#   bash setup-linux.sh [target-dir]     # default: ./mc-server
+#   bash setup-linux.sh [target-dir] [-z repo.zip]
+#     target-dir default: ./mc-server
 #
-# Steps: download this repo as a zip, install a portable rclone, make sure
-# the 'gdrive' remote is configured, then restore everything from Drive.
+# The repo is PRIVATE: anonymous zip downloads get a 401/404. If -z is
+# given we use that zip (browser download from GitHub works when logged
+# in); otherwise we try the URL anyway (works if the repo is public or a
+# GITHUB_TOKEN env var is set).
+# Steps: unpack the repo zip, install a portable rclone, make sure the
+# 'gdrive' remote is configured, then restore everything from Drive.
 set -euo pipefail
 
 REPO_ZIP_URL="https://github.com/Unbinding-bot/minecraft-server/archive/refs/heads/main.zip"
-TARGET="${1:-$PWD/mc-server}"
+TARGET=""
+ZIP=""
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -z|--zip) ZIP="$2"; shift 2 ;;
+    *) TARGET="$1"; shift ;;
+  esac
+done
+TARGET="${TARGET:-$PWD/mc-server}"
 
 echo "[Setup] Target folder: $TARGET"
 if [[ -e "$TARGET" ]] && [[ -n "$(ls -A "$TARGET" 2>/dev/null)" ]]; then
@@ -17,15 +30,36 @@ if [[ -e "$TARGET" ]] && [[ -n "$(ls -A "$TARGET" 2>/dev/null)" ]]; then
   exit 1
 fi
 
-# ---- 1. Repo scripts (zip download, no git required) ----
-echo "[Setup] Downloading scripts from GitHub..."
+# ---- 1. Repo scripts (zip: from -z, or downloaded if reachable) ----
 TMP_ZIP=$(mktemp /tmp/mc-setup-XXXX.zip)
 TMP_EXT=$(mktemp -d)
 trap 'rm -rf "$TMP_ZIP" "$TMP_EXT"' EXIT
-curl -fsSL "$REPO_ZIP_URL" -o "$TMP_ZIP"
+if [[ -n "$ZIP" ]]; then
+  [[ -f "$ZIP" ]] || { echo "ERROR: zip not found: $ZIP" >&2; exit 1; }
+  echo "[Setup] Using provided zip: $ZIP"
+  cp "$ZIP" "$TMP_ZIP"
+else
+  echo "[Setup] Downloading scripts from GitHub..."
+  CURL_AUTH=()
+  if [[ -n "${GITHUB_TOKEN:-}" ]]; then
+    CURL_AUTH=(-H "Authorization: token $GITHUB_TOKEN")
+    echo "[Setup] Using GITHUB_TOKEN for private repo download."
+  fi
+  if ! curl -fsSL "${CURL_AUTH[@]}" "$REPO_ZIP_URL" -o "$TMP_ZIP"; then
+    echo "ERROR: Could not download the repo zip." >&2
+    echo "The repo is private - download it from GitHub in your browser" >&2
+    echo "(Code -> Download ZIP), then re-run: bash setup-linux.sh -z <path to zip>" >&2
+    exit 1
+  fi
+fi
 unzip -q "$TMP_ZIP" -d "$TMP_EXT"
 mkdir -p "$TARGET"
-mv "$TMP_EXT"/minecraft-server-main/* "$TARGET/"
+# GitHub zips wrap contents in <repo>-<branch>/; bare archives have no wrapper.
+if [[ -d "$TMP_EXT/minecraft-server-main" ]]; then
+  mv "$TMP_EXT"/minecraft-server-main/* "$TARGET/"
+else
+  mv "$TMP_EXT"/* "$TARGET/"
+fi
 rm -rf "$TMP_ZIP" "$TMP_EXT"
 trap - EXIT
 
