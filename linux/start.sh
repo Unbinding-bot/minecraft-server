@@ -14,10 +14,20 @@ RETENTION=$(int_setting backup.retention_count 3)
 
 # Optional quick autosync on start
 if [[ "$DO_AUTOSYNC" == "yes" && -x ./autosync.sh ]]; then
-  echo "[Start] Auto-sync enabled. Press Ctrl+C within 5 seconds to skip..."
-  sleep 5
-  echo "[Start] Running quick auto-sync check..."
-  ./autosync.sh
+  echo "[Start] Auto-sync enabled. Run now? (y/N, auto-runs in 5s, Ctrl+C to skip)"
+  if read -t 5 -r -n 1 -p "" REPLY; then
+    echo
+    if [[ ! "$REPLY" =~ ^[Yy]$ ]]; then
+      echo "[Start] Skipped."
+    else
+      echo "[Start] Running quick auto-sync check..."
+      ./autosync.sh
+    fi
+  else
+    echo
+    echo "[Start] Running quick auto-sync check..."
+    ./autosync.sh
+  fi
   echo ""
 fi
 
