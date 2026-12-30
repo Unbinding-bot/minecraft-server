@@ -198,7 +198,7 @@ set "SCRIPT_EXIT=%MC_EXIT%"
 if "%MC_EXIT%"=="0" (
     if "%FINAL_SYNC_PROMPT%"=="true" if exist "%ROOT%\lib\backup.ps1" (
         echo Uploading final state to current/ on Drive...
-        powershell -NoProfile -ExecutionPolicy Bypass -Command "cd '%ROOT%'; & '%ROOT%\lib\backup.ps1' -Mode 'final'"
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "Set-Location -LiteralPath '%ROOT%'; & (Join-Path '%ROOT%' 'lib\backup.ps1') -Mode final"
         if errorlevel 1 set "SCRIPT_EXIT=!ERRORLEVEL!"
     )
 ) else (
