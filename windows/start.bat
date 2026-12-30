@@ -92,6 +92,18 @@ if "%CHECKPOINTS_ENABLED%"=="true" if exist "%ROOT%\lib\backup.ps1" (
 )
 
 :: Playit
+if not exist "%ROOT%\playit\playit.exe" if exist "%ROOT%\playit\playit.toml" (
+    echo [playit] playit.exe not found -- downloading...
+    powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+      "$ErrorActionPreference='Stop'; " ^
+      "New-Item -ItemType Directory -Path '%ROOT%\playit' -Force | Out-Null; " ^
+      "try { Invoke-WebRequest -Uri 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-windows-x86_64.exe' -OutFile '%ROOT%\playit\playit.exe' -UseBasicParsing } " ^
+      "catch { curl.exe -fsSL 'https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-windows-x86_64.exe' -o '%ROOT%\playit\playit.exe' }"
+    if not exist "%ROOT%\playit\playit.exe" (
+        echo ERROR: Failed to download playit.exe - friends connect via the playit URL only if this exists.
+        echo        Download it manually from https://playit.gg/download into %ROOT%\playit\ and re-run.
+    )
+)
 if exist "%ROOT%\playit\playit.exe" if exist "%ROOT%\playit\playit.toml" (
     wscript //nologo "%TEMP%\run_hidden.vbs" """%ROOT%\playit\playit.exe"" --secret-path ""%ROOT%\playit\playit.toml"" --socket-path ""%TEMP%\playit_mc.sock"""
     echo [playit] Started portable tunnel silently in the background.

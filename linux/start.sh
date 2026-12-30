@@ -76,6 +76,25 @@ if [[ -f "$ROOT/playit/playit.toml" ]]; then
     PLAYIT_BIN="$ROOT/playit/playit"
   elif command -v playit >/dev/null 2>&1; then
     PLAYIT_BIN="playit"
+  else
+    echo "[playit] Binary not found -- downloading..."
+    case "$(uname -m)" in
+      x86_64)  PARCH="amd64" ;;
+      aarch64) PARCH="aarch64" ;;
+      *)       PARCH="" ;;
+    esac
+    if [[ -n "${PARCH:-}" ]]; then
+      mkdir -p "$ROOT/playit"
+      if curl -fsSL "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-linux-${PARCH}" \
+           -o "$ROOT/playit/playit-linux-${PARCH}" \
+        && chmod +x "$ROOT/playit/playit-linux-${PARCH}"; then
+        PLAYIT_BIN="$ROOT/playit/playit-linux-${PARCH}"
+      else
+        rm -f "$ROOT/playit/playit-linux-${PARCH}"
+        echo "[playit] WARNING: download failed - tunnel will not start." \
+             "Get it from https://playit.gg/download into $ROOT/playit/ and re-run."
+      fi
+    fi
   fi
   if [[ -n "$PLAYIT_BIN" ]]; then
     "$PLAYIT_BIN" --secret-path "$ROOT/playit/playit.toml" --socket-path "$PLAYIT_SOCK" >/tmp/playit_mc.log 2>&1 &
