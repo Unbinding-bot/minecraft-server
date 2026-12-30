@@ -147,6 +147,19 @@ fi
 
 echo "Starting MC Server with ${RAM}GB RAM (Ctrl+C or 'stop' will save & sync cleanly)..."
 
+# Fabric libraries are excluded from sync - regenerate via the official
+# self-installing launcher if they are missing (ClassNotFoundException guard)
+if [[ ! -d "$ROOT/server/libraries/net/fabricmc" ]]; then
+  echo "[Fabric] Server libraries missing - downloading self-installing launcher..."
+  LVER=$(curl -fsSL "https://meta.fabricmc.net/v2/versions/loader/1.21.1" 2>/dev/null | grep -oE '"version": "[0-9][0-9.]*"' | head -n 1 | cut -d'"' -f4)
+  if [[ -n "$LVER" ]] && curl -fsSL "https://meta.fabricmc.net/v2/versions/loader/1.21.1/${LVER}/1.1.0/server/jar" \
+       -o "$ROOT/server/fabric-server-launch.jar"; then
+    echo "[Fabric] Launcher downloaded (loader $LVER) - libraries install on first boot."
+  else
+    echo "[Fabric] WARNING: launcher download failed - server may not start."
+  fi
+fi
+
 FIFO="/tmp/mc-server.in"
 rm -f "$FIFO"
 mkfifo "$FIFO"

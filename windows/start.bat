@@ -130,6 +130,17 @@ if not exist "%ROOT%\server\fabric-server-launch.jar" (
 )
 
 echo Starting MC Server with %RAM%GB RAM (rclone checkpoints every %INTERVAL_MIN% min, keep last %RETENTION%)...
+
+:: Fabric libraries are excluded from sync - regenerate via the official
+:: self-installing launcher if they are missing (ClassNotFoundException guard)
+if exist "%ROOT%\server\libraries\net\fabricmc" goto fabric_ok
+echo [Fabric] Server libraries missing - downloading self-installing launcher...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$m = (Invoke-RestMethod 'https://meta.fabricmc.net/v2/versions/loader/1.21.1' | Select-Object -First 1).loader.version; Invoke-WebRequest -Uri ('https://meta.fabricmc.net/v2/versions/loader/1.21.1/' + $m + '/1.1.0/server/jar') -OutFile '%ROOT%\server\fabric-server-launch.jar' -UseBasicParsing" >nul 2>&1
+if exist "%ROOT%\server\libraries\net\fabricmc" goto fabric_ok
+echo        Libraries fetch - they will install on first boot. If the server
+echo        fails again with ClassNotFoundException, check the console above.
+:fabric_ok
+
 pushd "%ROOT%\server"
 call "%JAVA_CMD%" -Xms%RAM%G -Xmx%RAM%G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200 -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4 -XX:InitiatingHeapOccupancyPercent=15 -XX:G1MixedGCLiveThresholdPercent=90 -XX:G1RSetUpdatingPauseTimePercent=5 -XX:SurvivorRatio=32 -XX:+PerfDisableSharedMem -XX:MaxTenuringThreshold=1 -jar "%ROOT%\server\fabric-server-launch.jar" nogui
 set "MC_EXIT=%ERRORLEVEL%"
