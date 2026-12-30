@@ -119,7 +119,7 @@ set "PSECRET="
 for /f "usebackq delims=" %%P in (`cmd /c ""%ROOT%\playit\playit.exe" secret-path" 2^>nul`) do if not defined PSECRET set "PSECRET=%%P"
 if defined PSECRET (
     echo [playit] Secret path: !PSECRET!
-    if not exist "!PSECRET!" copy /y "%ROOT%\playit\playit.toml" "!PSECRET!" >nul 2>&1
+    copy /y "%ROOT%\playit\playit.toml" "!PSECRET!" >nul 2>&1
 )
 if defined PSECRET if exist "!PSECRET!" goto playit_run
 echo [playit] WARNING: could not install secret - tunnel may not connect ^(check %TEMP%\playit.log^).
