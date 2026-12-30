@@ -143,7 +143,7 @@ goto cf_done
 del /f /q "%TEMP%\cf_map.log" >nul 2>nul
 
 wscript //nologo "%TEMP%\run_hidden.vbs" "cmd /c """"%ROOT%\cloudflared\cloudflared.exe"" tunnel --url http://localhost:!MAP_PORT! > ""%TEMP%\cf_map.log"" 2>&1"""
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$log = Join-Path $env:TEMP 'cf_map.log'; for ($i=0; $i -lt 30; $i++) { Start-Sleep -Seconds 1; if (Test-Path $log) { $m = Select-String -Path $log -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' | Select-Object -First 1; if ($m) { Write-Host ('[squaremap] Live map URL: ' + $m.Matches[0].Value) -ForegroundColor Green; break } } }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$log = Join-Path $env:TEMP 'cf_map.log'; for ($i=0; $i -lt 30; $i++) { Start-Sleep -Seconds 1; if (Test-Path $log) { $m = Select-String -Path $log -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' | Select-Object -First 1; if ($m) { $url = $m.Matches[0].Value; Write-Host ('[squaremap] Live map URL: ' + $url) -ForegroundColor Green; Invoke-WebRequest -Uri 'https://mincecraft-bot.onrender.com/map' -Method POST -ContentType 'application/json' -Headers @{'X-Map-Secret'='imsolonely72'} -Body ('{\"url\":\"' + $url + '\"}') -UseBasicParsing 2>\$null; break } } }"
 :cf_done
 
 del /f /q "%TEMP%\run_hidden.vbs" >nul 2>nul
